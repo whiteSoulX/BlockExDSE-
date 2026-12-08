@@ -1,0 +1,62 @@
+# Starts the whole system (Hardhat chain, contract, four edge validators) and runs the same checks as the README:
+# six test suites (104 checks) and the independent ledger audit.
+name: CI
+
+on:
+  push:
+    branches: [main, v2.1-mobile-app]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node packages
+        run: npm ci
+
+      - name: Start BlockExDSE
+        run: |
+          nohup python run.py --no-browser > run.log 2>&1 &
+          for i in $(seq 1 150); do
+            if curl -fs http://127.0.0.1:9001/api/info > /dev/null; then echo "system is up after $((i * 2)) s"; exit 0; fi
+            sleep 2
+          done
+          echo "system did not start"; tail -50 run.log; exit 1
+
+      - name: Test suites (104 checks)
+        run: |
+          for t in smoke_test security_test onboarding_test market_test wallet_test demo_test; do
+            echo "::group::$t"
+            .venv/bin/python scripts/$t.py
+            echo "::endgroup::"
+          done
+
+      - name: Independent ledger audit
+        run: .venv/bin/python scripts/audit_chain.py
+
+      - name: Keep logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blockexdse-logs
+          path: |
+            run.log
+            logs/
+          if-no-files-found: ignore
