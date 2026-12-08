@@ -1,10 +1,48 @@
 {
-  "name": "BlockExDSE Trading Terminal",
+  "name": "BlockExDSE v2.1",
   "short_name": "BlockExDSE",
-  "description": "Edge-assisted blockchain settlement prototype for the Dhaka Stock Exchange",
+  "description": "Practice stock trading on a simulated Dhaka Stock Exchange: orders signed on your phone, checked by four edge validators, settled on a blockchain",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0e1420",
-  "theme_color": "#0e1420",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "background_color": "#F4F6FA",
+  "theme_color": "#1F3864",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "id": "/",
+  "scope": "/",
+  "orientation": "any",
+  "shortcuts": [
+    {
+      "name": "Trade",
+      "url": "/#trade"
+    },
+    {
+      "name": "Live board",
+      "url": "/#board"
+    }
+  ]
 }

@@ -37,12 +37,24 @@ MARKETS = {
         "fmt": {"div": 1, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 0},
         "risk_notional": 500_000, "max_qty": 10_000,     # max_qty: "fat finger" cap, checked only at the edge
         "demo_cash": 5_000_000, "demo_shares": 500, "new_cash": 1_000_000, "new_shares": 100,
-        "tickers": {
-            "GP": {"name": "Grameenphone", "ref": 300},
-            "BRACBANK": {"name": "BRAC Bank", "ref": 45},
-            "SQURPHARMA": {"name": "Square Pharmaceuticals", "ref": 220},
-            "ROBI": {"name": "Robi Axiata", "ref": 28},
-            "BATBC": {"name": "British American Tobacco Bangladesh", "ref": 380},
+        # v2.1 practice wallet (simulated payments; amounts in BDT)
+        "wallet": {"methods": ["bkash", "nagad", "rocket", "bank"], "min": 500, "max": 500_000},
+        "tickers": {                                     # reference prices are ILLUSTRATIVE; "w" = weight in the demo index
+            "GP": {"name": "Grameenphone", "ref": 300, "sector": "Telecommunication", "about": "Mobile phone and internet operator", "w": 18},
+            "ROBI": {"name": "Robi Axiata", "ref": 28, "sector": "Telecommunication", "about": "Mobile phone and internet operator", "w": 6},
+            "BRACBANK": {"name": "BRAC Bank", "ref": 45, "sector": "Bank", "about": "Commercial bank", "w": 6},
+            "CITYBANK": {"name": "The City Bank", "ref": 22, "sector": "Bank", "about": "Commercial bank", "w": 3},
+            "EBL": {"name": "Eastern Bank", "ref": 25, "sector": "Bank", "about": "Commercial bank", "w": 3},
+            "SQURPHARMA": {"name": "Square Pharmaceuticals", "ref": 220, "sector": "Pharmaceuticals", "about": "Medicine maker", "w": 12},
+            "RENATA": {"name": "Renata", "ref": 600, "sector": "Pharmaceuticals", "about": "Medicine maker", "w": 5},
+            "BXPHARMA": {"name": "Beximco Pharmaceuticals", "ref": 90, "sector": "Pharmaceuticals", "about": "Medicine maker", "w": 4},
+            "BATBC": {"name": "British American Tobacco Bangladesh", "ref": 380, "sector": "Food and allied", "about": "Tobacco products", "w": 10},
+            "OLYMPIC": {"name": "Olympic Industries", "ref": 140, "sector": "Food and allied", "about": "Biscuits and snacks", "w": 3},
+            "MARICO": {"name": "Marico Bangladesh", "ref": 2300, "sector": "Food and allied", "about": "Hair care and personal care", "w": 5},
+            "UPGDCL": {"name": "United Power Generation", "ref": 130, "sector": "Fuel and power", "about": "Power generation", "w": 5},
+            "TITASGAS": {"name": "Titas Gas", "ref": 30, "sector": "Fuel and power", "about": "Gas transmission and distribution", "w": 2},
+            "WALTONHIL": {"name": "Walton Hi-Tech", "ref": 500, "sector": "Engineering", "about": "Electronics and appliances", "w": 10},
+            "LHBL": {"name": "LafargeHolcim Bangladesh", "ref": 60, "sector": "Cement", "about": "Cement maker", "w": 8},
         },
     },
     "LSE": {
@@ -53,12 +65,14 @@ MARKETS = {
         "fmt": {"div": 100, "prefix": "£", "suffix": "", "price_suffix": "p", "dec": 2},
         "risk_notional": 20_000_000, "max_qty": 10_000,    # risk_notional in pence, i.e. 200,000 GBP
         "demo_cash": 50_000_000, "demo_shares": 500, "new_cash": 10_000_000, "new_shares": 100,
+        # v2.1 practice wallet (simulated payments; amounts in pence)
+        "wallet": {"methods": ["bank", "card"], "min": 1_000, "max": 500_000},
         "tickers": {
-            "HSBA": {"name": "HSBC Holdings", "ref": 900},
-            "SHEL": {"name": "Shell", "ref": 2700},
-            "AZN": {"name": "AstraZeneca", "ref": 11500},
-            "ULVR": {"name": "Unilever", "ref": 4500},
-            "VOD": {"name": "Vodafone Group", "ref": 75},
+            "HSBA": {"name": "HSBC Holdings", "ref": 900, "sector": "Banks", "about": "International bank"},
+            "SHEL": {"name": "Shell", "ref": 2700, "sector": "Energy", "about": "Oil, gas and energy"},
+            "AZN": {"name": "AstraZeneca", "ref": 11500, "sector": "Pharmaceuticals", "about": "Medicine maker"},
+            "ULVR": {"name": "Unilever", "ref": 4500, "sector": "Consumer goods", "about": "Food, home and personal care brands"},
+            "VOD": {"name": "Vodafone Group", "ref": 75, "sector": "Telecommunication", "about": "Mobile and broadband operator"},
         },
     },
 }

@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "BlockExDSE: A Risk-Adaptive Edge Consensus Framework for Blockchain-Based Stock Exchange Settlement"
+abstract: >-
+  A permissioned settlement prototype for a simulated Dhaka Stock Exchange. Orders are signed on the investor's
+  device, checked by four edge validators, and verified again by a Solidity settlement contract that computes each
+  order's risk score and requires 3 of 4 validator signatures for routine orders and 4 of 4 for risky ones
+  (Risk-Adaptive Consensus Depth, RACD).
+type: software
+authors:
+  - given-names: Prisom
+    family-names: Halder
+    affiliation: University of Liberal Arts Bangladesh
+  - given-names: Sima Akter
+    family-names: Tithe
+    affiliation: University of Liberal Arts Bangladesh
+  - given-names: Muskan
+    family-names: Gouri
+    affiliation: University of Liberal Arts Bangladesh
+  - given-names: Md. Minhaz
+    family-names: Hossen
+    affiliation: University of Liberal Arts Bangladesh
+repository-code: "https://github.com/whiteSoulX/BlockExDSE-"
+license: MIT
+version: "2.1.0"
+date-released: "2026-11-28"
+keywords:
+  - blockchain
+  - edge computing
+  - stock exchange settlement
+  - consensus
+  - Dhaka Stock Exchange
+  - smart contracts
