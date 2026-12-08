@@ -122,10 +122,13 @@ The contract scores every order itself, on a 0 to 10,000 scale, from two parts
 (`riskScore` in [`contracts/BlockExDSE.sol`](contracts/BlockExDSE.sol)):
 
 ```
-size part  = order value / risk notional            (capped at 10,000; DSE risk notional = 500,000 BDT)
-price part = distance from the reference price / half the allowed price band   (capped at 10,000; 0 for market orders)
-score      = (size part + price part) / 2
+size part  = order value ÷ risk notional        (max 10,000)
+price part = distance from reference ÷ half band (max 10,000; 0 for market orders)
+score      = (size part + price part) ÷ 2
 ```
+
+The risk notional is 500,000 BDT on the DSE, so any order worth 500,000 BDT or more, placed at the reference price,
+scores 5,000 and is escalated.
 
 | Score | Tier | Validator signatures needed | If one validator is down |
 |---|---|---|---|
@@ -142,32 +145,31 @@ On the Trade screen the investor sees the same score before signing:
 ## Architecture
 
 ```mermaid
-flowchart LR
-    subgraph Client["Investor device"]
-        A["Phone or desktop app<br/>dashboard/index.html<br/>EIP-712 signing in the browser"]
-    end
+flowchart TB
+    A["Investor app (phone or desktop)<br/>EIP-712 signing in the browser"]
+    R["Broker or admin<br/>reviewer signature"]
     subgraph Edge["Edge tier: 4 FastAPI validators"]
+        direction LR
         G["V1 gateway :9001<br/>API, order book, matching"]
         V2["V2 :9002"]
         V3["V3 :9003"]
         V4["V4 :9004"]
+        G <--> V2
+        G <--> V3
+        G <--> V4
     end
     subgraph Chain["Ledger: Hardhat EVM :8545"]
-        C["BlockExDSE.sol<br/>signature recovery, RACD quorum,<br/>price band, fund locking,<br/>settlement, hash anchors"]
+        C["BlockExDSE.sol<br/>signature recovery, RACD quorum, price band,<br/>fund locking, settlement, hash anchors"]
     end
-    S[("Off-chain trade records<br/>hash anchored on-chain")]
+    S[("Off-chain trade records")]
     AU["Independent audit<br/>scripts/audit_chain.py"]
-    R["Broker or admin<br/>reviewer signature"]
 
     A -->|signed order| G
-    G <-->|rule checks and signatures| V2
-    G <-->|rule checks and signatures| V3
-    G <-->|rule checks and signatures| V4
-    G -->|placeOrders, matchOrders| C
-    G --- S
     R -.->|held orders only| G
+    G -->|placeOrders, matchOrders, anchorHash| C
+    G -->|writes| S
     AU -->|replays the ledger| C
-    AU -->|compares hashes| S
+    AU -->|compares record hashes| S
 ```
 
 | Layer | Technology | Where |
