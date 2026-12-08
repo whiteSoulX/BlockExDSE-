@@ -11,6 +11,11 @@ Other chains: set RPC_URL and CHAIN_PRIVATE_KEY (a funded TEST-network key) befo
 Options: --no-browser   --demo-delay SECONDS   --no-compile   --lan (phone access)   --block-time MS
          --demo   (poster day: live market simulator on, faster order flow, one-tap "Try it now" accounts)
          --public (share an https link through a free Cloudflare quick tunnel; needs cloudflared installed)
+         --compact (v2.2: run validators 2-4 in one process; saves about 150 MB of memory)
+         --online  (v2.2: for a public host such as Render: --compact, no browser, gateway on $PORT for everyone,
+                    secret staff passwords from ADMIN_PASSWORD / BROKER_PASSWORD)
+Saving (v2.2): set MONGO_URL (MongoDB, e.g. the Atlas free cluster) or PERSIST_DIR (a folder). Every transaction and a
+snapshot of the gateway are saved, and the next start continues the same exchange. See DEPLOY.md.
 """
 import argparse
 import hashlib
@@ -32,7 +37,12 @@ LOGS = ROOT / "logs"
 VENV = ROOT / ".venv"
 VPY = VENV / ("Scripts/python.exe" if IS_WIN else "bin/python")
 PORTS = {8545: "Hardhat node", 9001: "edge node 1 (gateway)", 9002: "edge node 2", 9003: "edge node 3", 9004: "edge node 4"}
+PERSIST = bool(os.getenv("MONGO_URL", "").strip() or os.getenv("PERSIST_DIR", "").strip())   # v2.2: save and restore
+CHAIN_PORT = 8546 if PERSIST else 8545                     # with saving on, Hardhat sits behind the relay (edge/chain_relay.py)
+if PERSIST:
+    PORTS = {8545: "chain relay", 8546: "Hardhat node", **{k: v for k, v in PORTS.items() if k != 8545}}
 NODES = (1, 2, 3, 4)
+NODE = None                                                # path of the node executable (set by check_tools)
 procs = []
 
 
@@ -60,7 +70,9 @@ def run_step(title, cmd, hint=None, **kw):
 
 
 def check_tools():
+    global NODE
     node, npm, npx = shutil.which("node"), shutil.which("npm"), shutil.which("npx")
+    NODE = node
     if not (node and npm and npx):
         die("Node.js was not found. Install Node 20 LTS from https://nodejs.org, then open a NEW terminal and try again.")
     ver = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
@@ -152,7 +164,8 @@ def setup_python():
 def spawn(name, cmd, cwd, env_extra=None):
     LOGS.mkdir(exist_ok=True)
     log = open(LOGS / f"{name}.log", "w", encoding="utf-8")
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **(env_extra or {})}
+    base = {k: v for k, v in os.environ.items() if k not in ("PORT", "NODE_ID", "RESTORE", "HOST")}   # each child gets its own
+    env = {**base, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "MALLOC_ARENA_MAX": "2", **(env_extra or {})}
     kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WIN else {"start_new_session": True}
     p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, **kw)
     p.name = name
@@ -160,7 +173,7 @@ def spawn(name, cmd, cwd, env_extra=None):
     return p
 
 
-def kill_tree(p):
+def kill_tree(p, grace=4):
     if p.poll() is not None:
         return
     try:
@@ -169,7 +182,7 @@ def kill_tree(p):
         else:
             os.killpg(os.getpgid(p.pid), signal.SIGTERM)
             try:
-                p.wait(timeout=4)
+                p.wait(timeout=grace)
             except subprocess.TimeoutExpired:
                 os.killpg(os.getpgid(p.pid), signal.SIGKILL)
     except Exception:
@@ -177,6 +190,9 @@ def kill_tree(p):
 
 
 def stop_all():
+    # v2.2: the gateway stops first, so its last save happens while the validators and the chain are still running
+    for p in [x for x in procs if x.name == "edge1"]:
+        kill_tree(p, grace=30 if PERSIST else 4)
     for p in reversed(procs):
         kill_tree(p)
     procs.clear()
@@ -251,6 +267,103 @@ def start_tunnel():
     return None
 
 
+def rpc_call(url, method, params=None, timeout=3):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []}).encode()
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+
+
+def saved_state():
+    """v2.2: what the database holds (None when nothing is saved yet)."""
+    r = subprocess.run([str(VPY), str(ROOT / "edge" / "persist.py"), "info"], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        die("Cannot reach the database set in MONGO_URL / PERSIST_DIR:\n       " + (r.stderr.strip().splitlines() or ["?"])[-1])
+    info = json.loads(r.stdout.strip().splitlines()[-1])
+    snap = info.get("snapshot")
+    if not snap or not snap.get("deployment") or not snap.get("genesis_ts"):
+        if info.get("events") or snap:                     # leftovers of a run that never finished its first save
+            run_step("Keeping unfinished earlier data aside", [VPY, ROOT / "edge" / "persist.py", "archive"])
+        return None
+    return snap
+
+
+def wait_ok(label, test, seconds, proc=None, progress=None):
+    """Like wait_for, but returns False instead of stopping the launcher."""
+    say(f"==> Waiting for {label}")
+    end, last = time.time() + seconds, 0
+    while time.time() < end:
+        if test():
+            return True
+        if proc is not None and proc.poll() is not None:
+            say(f"    {label}: {proc.name} stopped (see logs/{proc.name}.log)")
+            return False
+        if progress and time.time() - last > 15:
+            last = time.time()
+            msg = progress()
+            if msg:
+                say("    " + msg)
+        time.sleep(0.5)
+    say(f"    {label}: not ready after {seconds} s")
+    return False
+
+
+def start_core(a, hh_node, snap, extra, gw_port, gw_host):
+    """Chain (+ relay and replay when saving), contracts, edge nodes. Returns False if anything fails to come up."""
+    chain_env = {"HH_INITIAL_DATE": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(snap["genesis_ts"]))} if snap else {}
+    if SIGNED:
+        say(f"==> Using the existing chain at {RPC_URL} (signed transactions; use a TEST network only)")
+        chain = None
+    else:
+        chain = spawn("hardhat", hh_node, ROOT, chain_env)
+    chain_url = f"http://127.0.0.1:{CHAIN_PORT}"
+    if not wait_ok("the blockchain node", lambda: _rpc_ok(chain_url), 90, chain):
+        return False
+    if PERSIST:
+        relay = spawn("relay", [VPY, "chain_relay.py"], ROOT / "edge", {"RELAY_REPLAY": str(snap["events"]) if snap else "0"})
+
+        def relay_ready():
+            try:
+                return rpc_call(RPC_URL, "relay_status")["result"]["ready"]
+            except Exception:
+                return False
+
+        def relay_progress():
+            try:
+                done, total = rpc_call(RPC_URL, "relay_status")["result"]["replay"]
+                return f"rebuilding the chain: {done} of {total} transactions" if total else None
+            except Exception:
+                return None
+        if not wait_ok("the chain relay" + (" (replaying saved transactions)" if snap else ""), relay_ready,
+                       int(os.getenv("RESTORE_TIMEOUT", "1800")), relay, relay_progress):
+            return False
+    if snap:
+        (ROOT / "deployment.json").write_text(json.dumps(snap["deployment"], indent=2), encoding="utf-8")
+        say("==> Contracts restored (no new deployment)")
+    else:
+        run_step("Deploying the contract and registering demo traders", [VPY, ROOT / "edge" / "deploy.py"])
+
+    (LOGS / "public_url.txt").unlink(missing_ok=True) if LOGS.exists() else None
+    gw_env = {"NODE_ID": "1", "PORT": str(gw_port), "HOST": gw_host, **extra, **({"RESTORE": "1"} if snap else {})}
+    gw = spawn("edge1", [VPY, "edge_node.py"], ROOT / "edge", gw_env)
+    vals = []
+    if a.compact:
+        vals.append(spawn("validators", [VPY, "validators.py"] + [str(i) for i in NODES if i != 1], ROOT / "edge", extra))
+    else:
+        for i in NODES[1:]:
+            vals.append(spawn(f"edge{i}", [VPY, "edge_node.py"], ROOT / "edge", {"NODE_ID": str(i), "PORT": str(9000 + i), **extra}))
+    if not wait_ok("edge nodes", lambda: all(http_ok(f"http://127.0.0.1:{9000 + i}/health") for i in NODES[1:]), 120,
+                   vals[0] if len(vals) == 1 else None):
+        return False
+    return wait_ok("the gateway API", lambda: http_ok(f"http://127.0.0.1:{gw_port}/api/info"), 180, gw)
+
+
+def _rpc_ok(url):
+    try:
+        return "result" in rpc_call(url, "eth_chainId", timeout=2)
+    except Exception:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-browser", action="store_true")
@@ -260,7 +373,11 @@ def main():
     ap.add_argument("--demo-delay", type=float, default=None, help="seconds of visual pause between stages (default 0.35)")
     ap.add_argument("--demo", action="store_true", help="poster day: market simulator on, faster flow, quick-start accounts")
     ap.add_argument("--public", action="store_true", help="open a free https link with cloudflared (anyone with the link can use the demo)")
+    ap.add_argument("--compact", action="store_true", help="run validators 2-4 in one process (saves memory)")
+    ap.add_argument("--online", action="store_true", help="public host mode (Render and similar): see the top of this file")
     a = ap.parse_args()
+    if a.online:
+        a.no_browser = a.compact = True
 
     if a.block_time:
         os.environ["BLOCK_TIME_MS"] = str(a.block_time)
@@ -275,32 +392,43 @@ def main():
 
     hh_cfg = os.getenv("HARDHAT_CONFIG")  # testing hook
     hh = [npx, "hardhat"] + (["--config", hh_cfg] if hh_cfg else [])
+    # v2.2: start the chain with node directly (the npm wrapper alone costs about 65 MB of memory)
+    cli = ROOT / "node_modules" / "hardhat" / "internal" / "cli" / "cli.js"
 
     if not (ROOT / "node_modules" / "hardhat").exists():
         run_step("Installing Hardhat (first run only)", [npm, "install", "--no-audit", "--no-fund"])
     setup_python()
     if not (a.no_compile or os.getenv("SKIP_COMPILE")):
         run_step("Compiling the Solidity contract", hh + ["compile"])
-
-    if SIGNED:
-        say(f"==> Using the existing chain at {RPC_URL} (signed transactions; use a TEST network only)")
-        chain = None
-    else:
-        chain = spawn("hardhat", hh + ["node"], ROOT)
-    wait_for("the blockchain node", rpc_ready, 60, chain)
-    run_step("Deploying the contract and registering demo traders", [VPY, ROOT / "edge" / "deploy.py"])
+    hh_node = ([NODE, cli] + (["--config", hh_cfg] if hh_cfg else []) if cli.exists() else hh) + ["node", "--port", str(CHAIN_PORT)]
 
     extra = {} if a.demo_delay is None else {"DEMO_DELAY": str(a.demo_delay)}
     if a.demo:
         extra.update(DEMO_SIM="DSE", SIM_EVERY="0.8", QUICKSTART="1")
-    (LOGS / "public_url.txt").unlink(missing_ok=True) if LOGS.exists() else None
-    for i in NODES:
-        env_i = {"NODE_ID": str(i), **extra}
-        if a.lan and i == 1:
-            env_i["HOST"] = "0.0.0.0"          # only the gateway is exposed; validators stay local
-        spawn(f"edge{i}", [VPY, "edge_node.py"], ROOT / "edge", env_i)
-    wait_for("edge nodes", lambda: all(http_ok(f"http://127.0.0.1:{9000 + i}/health") for i in NODES), 40)
-    wait_for("the gateway API", lambda: http_ok("http://127.0.0.1:9001/api/info"), 20)
+    if a.online:
+        extra.update(ONLINE="1", QUICKSTART=os.getenv("QUICKSTART", "1"))
+    gw_port = int(os.getenv("PORT", "9001")) if a.online else 9001
+    gw_host = "0.0.0.0" if (a.lan or a.online) else "127.0.0.1"     # only the gateway is exposed; validators stay local
+
+    if PERSIST and SIGNED:
+        die("Saving (MONGO_URL / PERSIST_DIR) works with the built-in local chain only. Unset CHAIN_PRIVATE_KEY or the saving variables.")
+    snap = None
+    if PERSIST:
+        snap = saved_state()
+        if snap is None:
+            say("==> Saving is on, but nothing is saved yet: starting a new exchange")
+        else:
+            say(f"==> Restoring the saved exchange: {snap.get('users', '?')} accounts, {snap.get('orders', '?')} orders, "
+                f"{snap['events']} chain transactions (saved {time.strftime('%Y-%m-%d %H:%M', time.localtime(snap['saved_at'] / 1000))})")
+    ok = start_core(a, hh_node, snap, extra, gw_port, gw_host)
+    if not ok and snap is not None:
+        say("==> The saved exchange could not be restored (see logs/relay.log and logs/edge1.log).")
+        say("    It is kept aside in the database (collections named old_...) and a new exchange starts now.")
+        stop_all()
+        run_step("Keeping the old data aside", [VPY, ROOT / "edge" / "persist.py", "archive"])
+        ok = start_core(a, hh_node, None, extra, gw_port, gw_host)
+    if not ok:
+        die("BlockExDSE did not start. See the logs folder.")
 
     public = start_tunnel() if a.public else None
     if a.lan and not public:
@@ -309,7 +437,7 @@ def main():
 
     say("\n" + "=" * 58)
     say("  BlockExDSE is running")
-    say("  Dashboard : http://localhost:9001")
+    say(f"  Dashboard : http://localhost:{gw_port}")
     say(f"  Edge nodes: 9001 (gateway)  9002  9003  9004   |  Chain RPC: {RPC_URL}")
     if a.lan:
         say(f"  On a phone (same Wi-Fi): http://{lan_ip()}:9001   (allow the firewall prompt; demo use only)")
@@ -320,8 +448,10 @@ def main():
     say("  Logs      : " + str(LOGS))
     say("  Press Ctrl+C in this window to stop everything")
     say("=" * 58)
+    if PERSIST:
+        say(f"  Saving    : on ({'MongoDB' if os.getenv('MONGO_URL', '').strip() else os.getenv('PERSIST_DIR')}); the next start continues this exchange")
     if not a.no_browser:
-        webbrowser.open("http://localhost:9001")
+        webbrowser.open(f"http://localhost:{gw_port}")
 
     try:
         while True:
