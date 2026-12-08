@@ -2,6 +2,29 @@
 
 All notable changes to BlockExDSE. Dates are in Dhaka time.
 
+## 2.2.0 — online with a free database (9 December 2026)
+
+Branch `v2.2-online`. Deployment guide: [DEPLOY.md](DEPLOY.md).
+
+- **Saving and restoring** (`edge/persist.py`): set `MONGO_URL` (MongoDB, e.g. the Atlas free cluster) or `PERSIST_DIR`
+  (a folder). Without them nothing changes.
+- **Identical chain after a restart** (`edge/chain_relay.py`): a relay in front of Hardhat sends transactions one at a
+  time, stamps each block with the current time, and records both; a restart replays them with the same times and checks
+  every block number and transaction hash. Hardhat's `initialDate` makes the first block match too.
+- **Consistent gateway snapshots**: requests that change state, order pipelines and simulator steps hold a gate; a
+  snapshot waits until nothing is halfway through, saves accounts, sessions, orders, books, trade records, wallet
+  history, watchlists, market data and notices with the matching chain position, and saves again on shutdown. Changed
+  orders and trade records are also copied to their own collections once a second.
+- **Online mode** (`run.py --online`, `render.yaml`): gateway on `$PORT`, secret `ADMIN_PASSWORD` / `BROKER_PASSWORD`,
+  staff demo buttons hidden, benchmark off, market bots stop after 30 minutes, live-board QR code uses the host's address.
+- **Smaller**: `--compact` runs validators 2 to 4 in one process (`edge/validators.py`); Hardhat starts without the npm
+  wrapper. Measured total: about 380 MB (was 630 MB).
+- **Launcher**: falls back to a fresh exchange (keeping the old data aside) if a restore ever fails; stops the gateway
+  first so its last save happens while the rest is running.
+- **Tests**: `scripts/persist_test.py` (30 checks: two clean restarts and a hard crash, audit after each) and a second
+  CI job that runs it. The six suites (104 checks) and the audit pass in both modes.
+- Fixed: the gateway now saves before exiting on SIGTERM (uvicorn re-raised the signal and ended the process first).
+
 ## 2.1.0 — repository update (9 December 2026)
 
 - New README: screenshots from the running prototype, a recording of an order settling, architecture and sequence
