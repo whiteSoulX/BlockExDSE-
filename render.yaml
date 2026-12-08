@@ -6,7 +6,6 @@ services:
     runtime: docker
     plan: free                      # 0.1 CPU, 512 MB; sleeps after 15 minutes without visitors, wakes on the next visit
     region: singapore               # closest Render region to Dhaka; put the Atlas cluster in Singapore too
-    branch: main
     dockerfilePath: ./Dockerfile
     dockerCommand: python3 run.py --online
     healthCheckPath: /api/info
