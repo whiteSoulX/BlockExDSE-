@@ -10,7 +10,6 @@ services:
     dockerCommand: python3 run.py --online
     healthCheckPath: /api/info
     autoDeployTrigger: commit
-    maxShutdownDelaySeconds: 60     # time for the final save when Render stops or restarts the service
     envVars:
       - key: MONGO_URL              # MongoDB Atlas connection string (secret): asked for when the Blueprint is created
         sync: false

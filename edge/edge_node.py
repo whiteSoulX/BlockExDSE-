@@ -2176,4 +2176,4 @@ if __name__ == "__main__":
     _server.run()
     if PERSISTED:                                              # stopped (Ctrl+C, SIGTERM from the host): save one last time
         print("[gateway] saving before exit...", flush=True)
-        print("[gateway] saved" if take_snapshot("shutdown", timeout=20) is not None else "[gateway] final save skipped", flush=True)
+        print("[gateway] saved" if take_snapshot("shutdown", timeout=10) is not None else "[gateway] final save skipped", flush=True)

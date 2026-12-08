@@ -84,4 +84,4 @@ Add `--compact` to use less memory. Without either variable nothing is saved, as
 - The chain is still one Hardhat node inside the service: a practice chain, not a network of independent ledger nodes.
 - Each start replays the saved transactions (about 3 ms each on a laptop; slower on the free CPU). A few thousand
   transactions take seconds to a few minutes.
-- The free service may restart at any time; Render gives it up to 60 seconds to save (`maxShutdownDelaySeconds`).
+- The free service may restart at any time; Render gives it about 30 seconds to stop, which the final save fits in.
