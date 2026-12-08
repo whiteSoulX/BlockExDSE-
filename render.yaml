@@ -1,0 +1,25 @@
+# Render Blueprint (v2.2): the whole BlockExDSE stack as one free web service, saved in MongoDB Atlas.
+# Steps are in DEPLOY.md. In short: Render dashboard > New > Blueprint > pick this repository > paste MONGO_URL.
+services:
+  - type: web
+    name: blockexdse
+    runtime: docker
+    plan: free                      # 0.1 CPU, 512 MB; sleeps after 15 minutes without visitors, wakes on the next visit
+    region: singapore               # closest Render region to Dhaka; put the Atlas cluster in Singapore too
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python3 run.py --online
+    healthCheckPath: /api/info
+    autoDeployTrigger: commit
+    maxShutdownDelaySeconds: 60     # time for the final save when Render stops or restarts the service
+    envVars:
+      - key: MONGO_URL              # MongoDB Atlas connection string (secret): asked for when the Blueprint is created
+        sync: false
+      - key: ADMIN_PASSWORD         # admin@blockexdse.demo password: random, see the service's Environment page
+        generateValue: true
+      - key: BROKER_PASSWORD        # broker@blockexdse.demo password: random, see the service's Environment page
+        generateValue: true
+      - key: PORT
+        value: "9001"
+      - key: QUICKSTART             # "Try it now" practice accounts for visitors (0 turns them off)
+        value: "1"

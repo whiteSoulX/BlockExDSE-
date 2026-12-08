@@ -1,6 +1,7 @@
-# BlockExDSE v2.0 - Docker Container
+# BlockExDSE v2.2 - Docker Container
 # Combines Node.js 20 LTS (Hardhat EVM node & Solidity compiler)
 # and Python 3.12 (FastAPI edge validators, gateway, and Web3 settlement)
+# Local:  docker compose up --build            Online (Render): see render.yaml and DEPLOY.md
 
 FROM python:3.12-slim-bookworm
 
@@ -8,6 +9,7 @@ FROM python:3.12-slim-bookworm
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8 \
+    MALLOC_ARENA_MAX=2 \
     HOST=0.0.0.0
 
 # Install required system packages, build tools for secp256k1/coincurve, and Node.js 20 LTS
@@ -48,8 +50,9 @@ COPY . .
 RUN rm -rf logs artifacts cache deployment.json \
  && mkdir -p logs
 
-# 5. Pre-compile Solidity contracts (downloads & caches solc 0.8.20 compiler)
+# 5. Pre-compile Solidity contracts (downloads & caches solc 0.8.20 compiler); the launcher then skips compiling
 RUN npx hardhat compile
+ENV SKIP_COMPILE=1
 
 # 6. Make entrypoint executable
 RUN chmod +x docker-entrypoint.sh run_all.sh
