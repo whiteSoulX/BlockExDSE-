@@ -222,7 +222,9 @@ async function logoutQuiet() { if (S.token) { try { await api("/api/auth/logout"
 async function demoLogin(label, view, prefill) {
   try {
     await logoutQuiet(); if (!S.demo.length) S.demo = await api("/api/demo-accounts");
-    const d = S.demo.find(x => x.label === label); const r = await api("/api/auth/login", { method: "POST", body: { email: d.email, password: d.password } });
+    const d = S.demo.find(x => x.label === label);
+    if (!d) { toast(S.lang === "bn" ? "অনলাইন ডেমোতে ব্রোকার ও অ্যাডমিনের পাসওয়ার্ড গোপন। ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করুন।" : "On the online demo, broker and admin sign in with their own password. Use the sign-in form."); return; }
+    const r = await api("/api/auth/login", { method: "POST", body: { email: d.email, password: d.password } });
     setToken(r.token); keepDemoKey(r); await loadMe();
     if (prefill && prefill.market) { S.market = prefill.market; sessionStorage.setItem("bx_mk", S.market); }
     if (S.me.user.role === "trader") { S.itab = view === "roadmap" ? "me" : view === "trade" ? "trade" : "home"; S.form.price = null; } else S.view = view;
