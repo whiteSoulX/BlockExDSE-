@@ -206,7 +206,7 @@ function mountRoadmap() {
 }
 /* ───────── guided tour ───────── */
 const TOUR = [
-  { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.1) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
+  { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.2) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
   { t: "1. Create an account", x: "Sign up, enter the demo code shown on screen, then submit an ID number (10 digits, any). At that step your browser creates your signing key. It never leaves the device.", go: ["Open sign-up", async () => { await logoutQuiet(); S.tab = "up"; route(); $("#tour").style.display = "none"; }] },
   { t: "2. Broker approves", x: "A broker approves the request. The address of the key you created is written into both exchange contracts as KYC-verified, with starting cash in each currency.", go: ["Sign in as Broker", () => demoLogin("Broker", "requests")] },
   { t: "3. Alice sells on the DSE", x: "Alice signs a limit sell for 100 GP at 300 BDT. Three of four validators sign it. The contract checks her signature and theirs, locks her shares, and the order rests on the book.", go: ["Sign in as Alice, prefill", () => demoLogin("Alice", "trade", { market: "DSE", side: "SELL", otype: "LIMIT", ticker: "GP", qty: 100, price: 300 })] },

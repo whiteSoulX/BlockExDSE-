@@ -31,6 +31,11 @@
 </p>
 
 <p align="center">
+  <b>Live demo:</b> <a href="https://blockexdse.onrender.com">blockexdse.onrender.com</a> · practice money only ·
+  the first visit after a quiet spell takes up to a minute to wake the free server
+</p>
+
+<p align="center">
   <img src="docs/images/landing-page.png" alt="BlockExDSE landing page with live market ticker, Try it now card and sign-in" width="100%">
 </p>
 
@@ -58,6 +63,8 @@ Two simulated exchanges run side by side: **DSE** (Dhaka, taka, price-slab circu
 **LSE** (London, pence).
 
 ### What's new in v2.2: online, with a free database
+
+Running at **https://blockexdse.onrender.com** (Render free web service + MongoDB Atlas free cluster, both in Singapore).
 
 | | |
 |---|---|
