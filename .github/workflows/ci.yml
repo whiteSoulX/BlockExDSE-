@@ -1,10 +1,11 @@
 # Starts the whole system (Hardhat chain, contract, four edge validators) and runs the same checks as the README:
-# six test suites (104 checks) and the independent ledger audit.
+# six test suites (104 checks) and the independent ledger audit. A second job (v2.2) checks that, with saving on, the
+# exchange survives clean restarts and a hard crash (scripts/persist_test.py, 30 checks).
 name: CI
 
 on:
   push:
-    branches: [main, v2.1-mobile-app]
+    branches: [main, v2.1-mobile-app, v2.2-online]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -59,4 +60,38 @@ jobs:
           path: |
             run.log
             logs/
+          if-no-files-found: ignore
+
+  restart-survival:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages and compile the contract
+        run: |
+          npm ci
+          npx hardhat compile
+          python -m venv .venv
+          .venv/bin/pip install -q --prefer-binary -r edge/requirements.txt
+          .venv/bin/pip install -q --only-binary=:all: coincurve || true
+
+      - name: Restarts and a crash with saving on (30 checks)
+        run: RUN_ARGS="--no-browser --compact --no-compile" .venv/bin/python scripts/persist_test.py
+
+      - name: Keep logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restart-survival-logs
+          path: logs/
           if-no-files-found: ignore

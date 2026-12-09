@@ -8,6 +8,8 @@ Node 1 is also the gateway: dashboard, sign-up/sign-in, order entry, collection 
 matching, settlement, hash anchoring, the review queue, the proof lab, the audit and the live market data stream.
 """
 import asyncio
+import contextlib
+import contextvars
 import copy
 import hashlib
 import json
@@ -16,24 +18,27 @@ import random
 import secrets
 import threading
 import time
+import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from web3 import Web3
 
+import persist
 import signing as S
 from audit import audit_market
-from auth import AuthError, AuthStore
+from auth import AuthError, AuthStore, _hash_pw
 from contract_client import Chain, ContractClient
 from markets import MARKETS, band_bps
 
-VERSION_TAG = "2.1"
+VERSION_TAG = "2.2"
 NODE_ID = int(os.getenv("NODE_ID", "1"))
 PORT = int(os.getenv("PORT", str(9000 + NODE_ID)))
 HOST = os.getenv("HOST", "127.0.0.1")
@@ -81,32 +86,165 @@ def crypto_backend() -> str:
         return "unknown"
 
 
-# ───────────────────────── storage (MongoDB if reachable, else memory) ─────────────────────────
+# ───────────────────────── storage (v2.2: MongoDB or a folder when persistence is on, else memory) ─────────────────────────
+ONLINE = os.getenv("ONLINE", "0") == "1"                 # v2.2: running on a public host (secret staff passwords, no benchmark)
+PERSISTED = IS_LEADER and persist.backend_name() is not None
+
+
 class Storage:
+    """Every order record lives in memory. With persistence on, a background writer also copies changed orders and the
+    off-chain trade records to the database about once a second (collections "orders" and "trade_records"), so
+    the data can be read there. Restarts are covered by the snapshot (see the persistence section at the end)."""
+
     def __init__(self):
-        self.mem, self.col, self.mode = {}, None, "memory"
-        if IS_LEADER:
+        self.mem, self.mode, self.db = {}, "memory", None
+        self.pending, self.trades, self.lock = {}, [], threading.Lock()
+        if PERSISTED:
             try:
-                from pymongo import MongoClient
-                mc = MongoClient(os.getenv("MONGO_URL", "mongodb://127.0.0.1:27017"), serverSelectionTimeoutMS=1200)
-                mc.admin.command("ping")
-                self.col = mc["blockexdse"]["orders"]
-                self.col.delete_many({})
-                self.mode = "mongodb"
-            except Exception:
-                pass
+                self.db = persist.open_store()
+                self.mode = self.db.kind
+                threading.Thread(target=self._writer, daemon=True).start()
+            except Exception as e:
+                print(f"[node {NODE_ID}] database unreachable, keeping records in memory only: {e}")
         print(f"[node {NODE_ID}] storage mode: {self.mode}")
 
     def save(self, rec):
         self.mem[rec["id"]] = rec
-        if self.col is not None:
+        if self.db is not None:
+            with self.lock:
+                self.pending[rec["id"]] = rec
+
+    def save_trade(self, market, entry):
+        if self.db is not None:
+            with self.lock:
+                self.trades.append({"_id": f"{market}:{entry['trade_id']}", "market": market, **copy.deepcopy(entry)})
+
+    def _writer(self):
+        while True:
+            time.sleep(1.0)
+            with self.lock:
+                recs, self.pending = dict(self.pending), {}
+                trades, self.trades = self.trades, []
+            docs, retry = [], {}
+            for oid, rec in recs.items():
+                try:                                           # the pipeline may be changing this record right now
+                    docs.append({**json.loads(json.dumps(rec, default=persist._json_default)), "_id": oid})
+                except RuntimeError:
+                    retry[oid] = rec
             try:
-                self.col.replace_one({"_id": rec["id"]}, {**json.loads(json.dumps(rec)), "_id": rec["id"]}, upsert=True)
-            except Exception:
-                pass
+                self.db.upsert_many("orders", docs)
+                self.db.upsert_many("trade_records", trades)
+            except Exception as e:
+                print(f"[node {NODE_ID}] could not copy records to the database: {e}")
+                retry.update({d["_id"]: recs[d["_id"]] for d in docs})
+                with self.lock:
+                    self.trades = trades + self.trades
+            if retry:
+                with self.lock:
+                    for oid, rec in retry.items():
+                        self.pending.setdefault(oid, rec)
 
 
 STORE = Storage()
+
+
+class Gate:
+    """v2.2: lets a snapshot see the gateway at rest. Every request that changes something, every order pipeline and every
+    simulator step holds the gate while it works; a snapshot closes the gate to new work, waits until nothing is halfway
+    through, copies the state, and opens it again (usually within a second or two)."""
+
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.active, self.paused, self.changes = 0, False, 0
+        self.inside = contextvars.ContextVar("gate_inside", default=False)
+
+    def enter(self):
+        with self.cv:
+            while self.paused:
+                self.cv.wait()
+            self.active += 1
+
+    def leave(self):
+        with self.cv:
+            self.active -= 1
+            self.changes += 1
+            self.cv.notify_all()
+
+    @contextlib.contextmanager
+    def work(self):
+        if self.inside.get():                                  # already inside (a request that runs a pipeline step itself)
+            yield
+            return
+        self.enter()
+        tok = self.inside.set(True)
+        try:
+            yield
+        finally:
+            self.inside.reset(tok)
+            self.leave()
+
+    def spawn(self, fn, *args):
+        """Run fn in a new thread that holds the gate from the start (handed over by the caller when it is inside), so a
+        snapshot can never fall in the gap between an order being accepted and its pipeline starting."""
+        with self.cv:
+            if not self.inside.get():
+                while self.paused:
+                    self.cv.wait()
+            self.active += 1
+
+        def run():
+            tok = self.inside.set(True)
+            try:
+                fn(*args)
+            finally:
+                self.inside.reset(tok)
+                self.leave()
+        threading.Thread(target=run, daemon=True).start()
+
+    def pause(self, timeout) -> bool:
+        with self.cv:
+            self.paused = True
+            if self.cv.wait_for(lambda: self.active == 0, timeout):
+                return True
+            self.paused = False
+            self.cv.notify_all()
+            return False
+
+    def resume(self):
+        with self.cv:
+            self.paused = False
+            self.cv.notify_all()
+
+
+GATE = Gate()
+
+
+def gated(fn):
+    def run(*a, **k):
+        with GATE.work():
+            return fn(*a, **k)
+    return run
+
+
+class GateMiddleware:
+    """Requests that change state (POST and the like) hold the gate; reads and the live stream never wait."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if not PERSISTED or scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            return await self.inner(scope, receive, send)
+        await run_in_threadpool(GATE.enter)
+        tok = GATE.inside.set(True)
+        try:
+            await self.inner(scope, receive, send)
+        finally:
+            GATE.inside.reset(tok)
+            GATE.leave()
+
+
+app.add_middleware(GateMiddleware)
 
 
 # ───────────────────────── market rules (shared by every node) ─────────────────────────
@@ -276,7 +414,13 @@ def noise(p_lazy: float, p_drop: float):
 
 # ───────────────────────── gateway: auth + accounts ─────────────────────────
 AUTH = AuthStore()
-DEMO_PASSWORD, ADMIN_PASSWORD, BROKER_PASSWORD = "Demo@123", "Admin@123", "Broker@123"
+DEMO_PASSWORD = "Demo@123"
+# v2.2: online, the staff passwords are secrets set on the host (render.yaml generates them); the demo ones stay for local runs
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD") or ("" if ONLINE else "Admin@123")
+BROKER_PASSWORD = os.getenv("BROKER_PASSWORD") or ("" if ONLINE else "Broker@123")
+if ONLINE and IS_LEADER and not (ADMIN_PASSWORD and BROKER_PASSWORD):
+    ADMIN_PASSWORD, BROKER_PASSWORD = ADMIN_PASSWORD or secrets.token_urlsafe(12), BROKER_PASSWORD or secrets.token_urlsafe(12)
+    print("[gateway] ADMIN_PASSWORD / BROKER_PASSWORD not set: generated ones for this run only (see the host's environment settings)")
 BOTS = ("Dave", "Erin", "Frank")                         # demo traders that act as market makers in the simulator
 DEMO_NAMES = {t["name"] for t in DEP["traders"]}
 if IS_LEADER:
@@ -355,8 +499,8 @@ class DecisionIn(BaseModel):
 @app.get("/api/demo-accounts")
 def demo_accounts():
     _leader_only()
-    out = [{"label": "Admin", "role": "admin", "email": "admin@blockexdse.demo", "password": ADMIN_PASSWORD},
-           {"label": "Broker", "role": "broker", "email": "broker@blockexdse.demo", "password": BROKER_PASSWORD}]
+    out = [] if ONLINE else [{"label": "Admin", "role": "admin", "email": "admin@blockexdse.demo", "password": ADMIN_PASSWORD},
+                             {"label": "Broker", "role": "broker", "email": "broker@blockexdse.demo", "password": BROKER_PASSWORD}]
     out += [{"label": t["name"], "role": "trader", "email": f"{t['name'].lower()}@blockexdse.demo", "password": DEMO_PASSWORD}
             for t in DEP["traders"]]
     return out
@@ -654,6 +798,7 @@ def try_match(rec):
                  "tx": r["tx"], "block": r["block"]}
         h = record_hash(trade)
         TRADELOG[m].append({"trade_id": r["trade_id"], "record": copy.deepcopy(trade), "record_hash": h})
+        STORE.save_trade(m, TRADELOG[m][-1])
         a = cl.anchor(r["trade_id"], h)
         trade.update(gas=r["gas"], anchor_tx=a["tx"], anchor_gas=a["gas"], record_hash=h,
                      chain_ms=round((time.perf_counter() - t0) * 1000, 1))
@@ -803,7 +948,7 @@ def create_order(u, order, fast=False, sim=False):
     STORE.save(rec)
     STATE["orders_seen"] += 1
     bump()
-    threading.Thread(target=run_pipeline, args=(rec,), daemon=True).start()
+    GATE.spawn(run_pipeline, rec)
     return rec
 
 
@@ -963,9 +1108,10 @@ def info():
     try:
         public_url = (ROOT / "logs" / "public_url.txt").read_text(encoding="utf-8").strip()
     except Exception:
-        public_url = ""
+        public_url = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or ""     # v2.2: the host's own https address
     return {"version": VERSION_TAG, "markets": markets, "chain": CHAIN.info(), "storage": STORE.mode,
-            "validators": len(PEERS), "crypto": crypto_backend(), "quickstart": QUICKSTART, "public_url": public_url}
+            "validators": len(PEERS), "crypto": crypto_backend(), "quickstart": QUICKSTART, "public_url": public_url,
+            "online": ONLINE, "persistence": {k: v for k, v in PERSIST_INFO.items() if k != "error"} if PERSISTED else None}
 
 
 @app.get("/api/market/{code}")
@@ -1340,8 +1486,13 @@ def sim_switch(market: str, on: str, _=Depends(admin_user)):
     if market not in MK:
         raise HTTPException(404, "Unknown market.")
     SIM[market] = on.lower() in ("on", "true", "1")
+    SIM_SINCE[market] = time.time()
     bump()
     return dict(SIM)
+
+
+SIM_SINCE: dict = {}                    # v2.2: when each market's simulator was switched on
+SIM_MAX_MIN = float(os.getenv("SIM_MAX_MIN", "30" if PERSISTED else "0"))   # online: the bots stop on their own after this
 
 
 def sim_loop():
@@ -1365,12 +1516,18 @@ def sim_loop():
             pull = -1 if dev > 0.03 else 1 if dev < -0.03 else 0    # market moves like a market instead of pinning at the limits
             if pull and random.random() < 0.6:
                 side = "SELL" if pull < 0 else "BUY"
-            if random.random() < 0.18:
-                bot_order(bot, m, t, qty, 0, side, "MARKET")
-            else:
-                px = last + (random.randint(-2, 2) + (pull if random.random() < 0.6 else 0)) * step
-                lo, hi = limits(m, t)
-                bot_order(bot, m, t, qty, min(max(px, lo), hi), side, "LIMIT")
+            if SIM_MAX_MIN and time.time() - SIM_SINCE.get(m, time.time()) > SIM_MAX_MIN * 60:
+                SIM[m] = False                          # v2.2 online: every bot trade is saved and replayed, so the bots rest
+                notice("sim_off", m)
+                bump()
+                continue
+            with GATE.work():
+                if random.random() < 0.18:
+                    bot_order(bot, m, t, qty, 0, side, "MARKET")
+                else:
+                    px = last + (random.randint(-2, 2) + (pull if random.random() < 0.6 else 0)) * step
+                    lo, hi = limits(m, t)
+                    bot_order(bot, m, t, qty, min(max(px, lo), hi), side, "LIMIT")
         except Exception:
             pass
 
@@ -1378,7 +1535,7 @@ def sim_loop():
 if IS_LEADER:
     for _m in os.getenv("DEMO_SIM", "").split(","):     # v2.1: run.py --demo starts the market simulator on these markets
         if _m.strip() in SIM:
-            SIM[_m.strip()] = True
+            SIM[_m.strip()], SIM_SINCE[_m.strip()] = True, time.time()
     threading.Thread(target=sim_loop, daemon=True).start()
 
 
@@ -1672,6 +1829,9 @@ def _bench_job(jid, b: BenchIn):
 @app.post("/api/admin/bench/start")
 def bench_start(b: BenchIn, _=Depends(admin_user)):
     _leader_only()
+    if PERSISTED:
+        raise HTTPException(409, "The benchmark is switched off on the saved (online) system: it sends thousands of test "
+                                 "transactions. Run it on a local copy with python run.py.")
     if "BNC" not in MK:
         raise HTTPException(409, "Benchmark market not deployed. Restart the system.")
     if b.n < 5 or b.n > 500 or any(m not in BENCH_MODES for m in b.modes) or not 1 <= b.batch <= 50 or not 0 <= b.compromised <= 3:
@@ -1685,7 +1845,7 @@ def bench_start(b: BenchIn, _=Depends(admin_user)):
     jid = f"J{BENCH['seq']}"
     BENCH["jobs"][jid] = {"state": "running", "progress": "", "results": [], "n": b.n, "seed": b.seed, "label": b.label,
                           "batch": b.batch, "compromised": b.compromised, "chain": CHAIN.info()}
-    threading.Thread(target=_bench_job, args=(jid, b), daemon=True).start()
+    GATE.spawn(_bench_job, jid, b)
     return {"job": jid}
 
 
@@ -1888,6 +2048,132 @@ def vendor_sign():
     return FileResponse(DASH / "vendor" / "sign.js", media_type="text/javascript")
 
 
+# ───────────────────────── v2.2: save and restore (only with MONGO_URL or PERSIST_DIR; see persist.py, chain_relay.py) ─────────
+PERSIST_INFO = {"backend": STORE.mode, "restored": False, "restored_orders": 0, "restored_events": 0, "restore_ms": 0,
+                "last_saved": 0, "saved_events": 0, "snapshot_bytes": 0, "error": ""}
+SNAP_EVERY = float(os.getenv("SNAPSHOT_EVERY", "10"))          # seconds between saves (only when something changed)
+SAVED_COUNTERS = ("votes_cast", "refused", "orders_seen", "signs", "recovers")
+
+
+def relay_status() -> dict:
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "relay_status", "params": []}).encode()
+    req = urllib.request.Request(os.getenv("RPC_URL", "http://127.0.0.1:8545"), data=body, headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req, timeout=5).read())["result"]
+
+
+def export_state() -> dict:
+    """Everything the gateway keeps in memory (accounts, sessions, orders, books, market data, trade records), as JSON types."""
+    a = AUTH
+    return {"v": 1,
+            "auth": {"users": a.users, "sessions": a.sessions, "fails": a.fails, "seq": a.seq, "seq_quick": getattr(a, "seq_quick", 0)},
+            "orders": ORDERS, "held": list(HELD), "seq": SEQ["n"], "version": VERSION["n"], "books": BOOKS,
+            "tape": {m: list(d) for m, d in TAPE.items()}, "stats": STATS,
+            "prices": {m: {t: list(d) for t, d in v.items()} for m, v in PRICES.items()}, "turnover": TURNOVER,
+            "idx": {m: list(d) for m, d in IDX.items()}, "notices": list(NOTICES),
+            "circuit": [[list(k), v] for k, v in CIRCUIT_SEEN.items()], "tradelog": TRADELOG, "tamper": TAMPER,
+            "state": {k: STATE[k] for k in SAVED_COUNTERS}}
+
+
+def import_state(d: dict):
+    a = AUTH
+    with a.lock:
+        a.users = d["auth"]["users"]
+        a.by_email = {u["email"]: uid for uid, u in a.users.items()}
+        a.sessions = {tok: tuple(v) for tok, v in d["auth"]["sessions"].items()}
+        a.fails = d["auth"]["fails"]
+        a.seq, a.seq_quick = d["auth"]["seq"], d["auth"].get("seq_quick", 0)
+        for u in a.users.values():                             # staff passwords always follow the host's current settings
+            if u["email"] == "admin@blockexdse.demo":
+                u["pw"] = _hash_pw(ADMIN_PASSWORD)
+            elif u["email"] == "broker@blockexdse.demo":
+                u["pw"] = _hash_pw(BROKER_PASSWORD)
+    ORDERS.clear()
+    ORDERS.update(d["orders"])
+    STORE.mem = dict(ORDERS)
+    HELD.clear()
+    HELD.update({i: ORDERS[i] for i in d["held"] if i in ORDERS})
+    SEQ["n"], VERSION["n"] = d["seq"], d["version"] + 1
+    for m in MK:
+        BOOKS[m] = d["books"].get(m, {"BUY": [], "SELL": []})
+        TAPE[m] = deque(d["tape"].get(m, []), maxlen=60)
+        STATS[m] = {t: d["stats"].get(m, {}).get(t, STATS[m][t]) for t in MK[m]["tickers"]}
+        PRICES[m] = {t: deque(d["prices"].get(m, {}).get(t, []), maxlen=400) for t in MK[m]["tickers"]}
+        TURNOVER[m] = d["turnover"].get(m, {})
+        IDX[m] = deque(d["idx"].get(m, []) or list(IDX[m]), maxlen=3000)
+        TRADELOG[m] = d["tradelog"].get(m, [])
+    NOTICES.clear()
+    NOTICES.extend(d["notices"])
+    CIRCUIT_SEEN.clear()
+    CIRCUIT_SEEN.update({tuple(k): v for k, v in d["circuit"]})
+    TAMPER.clear()
+    TAMPER.update({m: tuple(v) for m, v in d["tamper"].items()})
+    STATE.update({k: v for k, v in d["state"].items() if k in SAVED_COUNTERS})
+    LB["data"] = None
+
+
+def take_snapshot(reason="", timeout=10.0):
+    """Close the gate, copy the state and the matching chain position, reopen, then write. Returns the gate's change count."""
+    if not PERSISTED or STORE.db is None:
+        return None
+    if not GATE.pause(timeout):
+        return None                                            # busy: try again next round
+    try:
+        st = relay_status()
+        if st.get("broken") or st["saved_events"] != st["events"]:
+            PERSIST_INFO["error"] = st.get("broken") or "some chain events are not saved yet"
+            return None
+        raw = json.dumps(export_state(), separators=(",", ":"), default=persist._json_default).encode("utf-8")
+        events, changes = st["events"], GATE.changes
+    finally:
+        GATE.resume()
+    try:
+        size = persist.save_snapshot(STORE.db, raw, events, {"genesis_ts": GENESIS_TS, "deployment": DEP_RAW, "version": VERSION_TAG,
+                                                             "orders": len(ORDERS), "users": len(AUTH.users), "reason": reason})
+    except Exception as e:
+        PERSIST_INFO["error"] = f"save failed: {str(e)[:160]}"
+        print(f"[gateway] snapshot not saved: {e}", flush=True)
+        return None
+    PERSIST_INFO.update(last_saved=now_ms(), saved_events=events, snapshot_bytes=size, error="")
+    return changes
+
+
+def snapshot_loop():
+    saved = None
+    while True:
+        if saved is None or GATE.changes != saved:
+            got = take_snapshot("periodic")
+            saved = got if got is not None else saved
+        time.sleep(SNAP_EVERY)
+
+
+if PERSISTED and STORE.db is not None:
+    DEP_RAW = json.loads((ROOT / "deployment.json").read_text(encoding="utf-8"))
+    GENESIS_TS = int(CHAIN.w3.eth.get_block(0)["timestamp"])
+    if os.getenv("RESTORE") == "1":
+        _t0 = time.perf_counter()
+        _meta, _data = persist.load_snapshot(STORE.db)
+        import_state(_data)
+        PERSIST_INFO.update(restored=True, restored_orders=len(ORDERS), restored_events=_meta["events"],
+                            restore_ms=round((time.perf_counter() - _t0) * 1000), last_saved=_meta["saved_at"],
+                            saved_events=_meta["events"])
+        print(f"[gateway] restored {len(AUTH.users)} accounts and {len(ORDERS)} orders (chain events {_meta['events']})", flush=True)
+        del _meta, _data
+    threading.Thread(target=snapshot_loop, daemon=True).start()
+
+
 if __name__ == "__main__":
+    import signal
     import uvicorn
-    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+
+    class _Server(uvicorn.Server):
+        @contextlib.contextmanager
+        def capture_signals(self):     # uvicorn would re-raise SIGTERM after shutting down and end the process before the save
+            yield
+
+    _server = _Server(uvicorn.Config(app, host=HOST, port=PORT, log_level="warning"))
+    for _sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(_sig, lambda *_: setattr(_server, "should_exit", True))
+    _server.run()
+    if PERSISTED:                                              # stopped (Ctrl+C, SIGTERM from the host): save one last time
+        print("[gateway] saving before exit...", flush=True)
+        print("[gateway] saved" if take_snapshot("shutdown", timeout=10) is not None else "[gateway] final save skipped", flush=True)

@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap">
-<title>BlockExDSE v2.1</title>
+<title>BlockExDSE v2.2</title>
 <style>
 /* v2.1 look: the phone design from the poster. Light, navy and blue, orange only for escalated risk. */
 :root{--navy:#1F3864;--blue:#2F5597;--sky:#8FAADC;--ice:#DAE3F3;--pale:#EEF2FA;--orange:#C55A11;--amber:#ED7D31;--peach:#FBE5D6;
@@ -1734,6 +1734,7 @@ function noticeText(n) {
     case "escalated": return { ic: "★", cls: "k-escalated", tx: bn ? `উচ্চ ঝুঁকির অর্ডার: ${tk}-এর ${Q(n.qty)}টি শেয়ার ${num(n.votes)}টি ভ্যালিডেটরের অনুমোদনে নিষ্পন্ন${n.reviewer ? ", সঙ্গে ব্রোকারের পর্যালোচনা" : ""}` : `High-risk order: ${Q(n.qty)} ${tk} settled after ${num(n.votes)} validator approvals${n.reviewer ? " and a broker review" : ""}` };
     case "joined": return { ic: "+", cls: "k-joined", tx: bn ? `${esc(n.name)} অনুশীলন প্রতিযোগিতায় যোগ দিয়েছেন` : `${esc(n.name)} joined the practice challenge` };
     case "validator": return { ic: n.faulty ? "!" : "✓", cls: "k-validator" + (n.faulty ? "" : " ok"), tx: bn ? (n.faulty ? `ভ্যালিডেটর V${num(n.node)} বন্ধ (সিমুলেটেড ত্রুটি)। বাকিরা লেনদেন চালু রাখছে।` : `ভ্যালিডেটর V${num(n.node)} আবার চালু`) : (n.faulty ? `Validator V${n.node} is down (simulated fault). The others keep trading going.` : `Validator V${n.node} is back online`) };
+    case "sim_off": return { ic: "⏹", cls: "k-validator ok", tx: bn ? `ডেমো বাজারের বট বিরতিতে (অ্যাডমিন আবার চালু করতে পারেন)` : `The demo market bots are resting (an admin can switch them back on)` };
     default: return { ic: "•", cls: "k-block", tx: esc(n.kind) };
   }
 }
@@ -2164,7 +2165,7 @@ function mountRoadmap() {
 }
 /* ───────── guided tour ───────── */
 const TOUR = [
-  { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.1) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
+  { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.2) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
   { t: "1. Create an account", x: "Sign up, enter the demo code shown on screen, then submit an ID number (10 digits, any). At that step your browser creates your signing key. It never leaves the device.", go: ["Open sign-up", async () => { await logoutQuiet(); S.tab = "up"; route(); $("#tour").style.display = "none"; }] },
   { t: "2. Broker approves", x: "A broker approves the request. The address of the key you created is written into both exchange contracts as KYC-verified, with starting cash in each currency.", go: ["Sign in as Broker", () => demoLogin("Broker", "requests")] },
   { t: "3. Alice sells on the DSE", x: "Alice signs a limit sell for 100 GP at 300 BDT. Three of four validators sign it. The contract checks her signature and theirs, locks her shares, and the order rests on the book.", go: ["Sign in as Alice, prefill", () => demoLogin("Alice", "trade", { market: "DSE", side: "SELL", otype: "LIMIT", ticker: "GP", qty: 100, price: 300 })] },
@@ -2180,7 +2181,9 @@ async function logoutQuiet() { if (S.token) { try { await api("/api/auth/logout"
 async function demoLogin(label, view, prefill) {
   try {
     await logoutQuiet(); if (!S.demo.length) S.demo = await api("/api/demo-accounts");
-    const d = S.demo.find(x => x.label === label); const r = await api("/api/auth/login", { method: "POST", body: { email: d.email, password: d.password } });
+    const d = S.demo.find(x => x.label === label);
+    if (!d) { toast(S.lang === "bn" ? "অনলাইন ডেমোতে ব্রোকার ও অ্যাডমিনের পাসওয়ার্ড গোপন। ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করুন।" : "On the online demo, broker and admin sign in with their own password. Use the sign-in form."); return; }
+    const r = await api("/api/auth/login", { method: "POST", body: { email: d.email, password: d.password } });
     setToken(r.token); keepDemoKey(r); await loadMe();
     if (prefill && prefill.market) { S.market = prefill.market; sessionStorage.setItem("bx_mk", S.market); }
     if (S.me.user.role === "trader") { S.itab = view === "roadmap" ? "me" : view === "trade" ? "trade" : "home"; S.form.price = null; } else S.view = view;

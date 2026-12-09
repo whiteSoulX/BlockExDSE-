@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/whiteSoulX/BlockExDSE-/actions/workflows/ci.yml"><img src="https://github.com/whiteSoulX/BlockExDSE-/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-2.1-1F3864" alt="Version 2.1">
-  <img src="https://img.shields.io/badge/tests-104%20checks%20%2B%20audit-0aac23" alt="104 checks plus audit">
+  <img src="https://img.shields.io/badge/version-2.2-1F3864" alt="Version 2.2">
+  <img src="https://img.shields.io/badge/tests-134%20checks%20%2B%20audit-0aac23" alt="134 checks plus audit">
   <img src="https://img.shields.io/badge/Solidity-0.8.20-363636?logo=solidity" alt="Solidity 0.8.20">
   <img src="https://img.shields.io/badge/Python-3.10--3.13-3776AB?logo=python&logoColor=white" alt="Python 3.10 to 3.13">
   <img src="https://img.shields.io/badge/FastAPI-edge%20validators-009688?logo=fastapi&logoColor=white" alt="FastAPI">
@@ -28,6 +28,11 @@
   <a href="#results">Results</a> ·
   <a href="#tests">Tests</a> ·
   <a href="#team">Team</a>
+</p>
+
+<p align="center">
+  <b>Live demo:</b> <a href="https://blockexdse.onrender.com">blockexdse.onrender.com</a> · practice money only ·
+  the first visit after a quiet spell takes up to a minute to wake the free server
 </p>
 
 <p align="center">
@@ -56,6 +61,20 @@ signature is missing on a risky order, the order is **held for a human reviewer*
 
 Two simulated exchanges run side by side: **DSE** (Dhaka, taka, price-slab circuit breakers, 15 stocks in 7 sectors) and
 **LSE** (London, pence).
+
+### What's new in v2.2: online, with a free database
+
+Running at **https://blockexdse.onrender.com** (Render free web service + MongoDB Atlas free cluster, both in Singapore).
+
+| | |
+|---|---|
+| **Runs online for free** | One Render web service (512 MB) runs the whole stack; see [DEPLOY.md](DEPLOY.md) |
+| **Saved in MongoDB Atlas** | Accounts, sessions, orders, order books, trade records, wallet history and the chain itself survive restarts |
+| **Identical chain after a restart** | Every transaction is recorded with its block time and replayed in order: same blocks, same hashes, same balances |
+| **Consistent saves** | The gateway saves only when no order is halfway through, together with the matching chain position |
+| **Safer online defaults** | Secret staff passwords, benchmark off, market bots stop by themselves |
+| **Smaller** | Validators can share one process (`--compact`): about 380 MB instead of 630 MB |
+| **Tested** | `scripts/persist_test.py`: clean restarts and a hard crash, 30 checks, in CI |
 
 ### What's new in v2.1
 
@@ -177,6 +196,7 @@ flowchart TB
 | Settlement contract | Solidity 0.8.20, Hardhat local chain (chain id 31337) | `contracts/BlockExDSE.sol` |
 | Edge validators and gateway | Python, FastAPI, Uvicorn, web3.py, eth-account, coincurve | `edge/` |
 | Investor app and staff console | One HTML page, no build step; signing bundle from @noble/curves | `dashboard/`, sources in `tools/dash_parts/` |
+| Saving (optional, v2.2) | MongoDB (Atlas free tier) or a folder; chain relay that records and replays transactions | `edge/persist.py`, `edge/chain_relay.py` |
 | Tests, audit, benchmark | Python scripts against the running system | `scripts/` |
 | Packaging | One-command launcher, Docker Compose | `run.py`, `run_all.*`, `Dockerfile` |
 
@@ -267,6 +287,12 @@ Docker details are in [DOCKER.md](DOCKER.md).
 | `--no-browser` | Do not open a browser window |
 | `--demo-delay 0.5` | Slower stage animation |
 | `--block-time 250` | One block every 250 ms instead of instant mining |
+| `--compact` | Validators 2 to 4 in one process (about 150 MB less memory) |
+| `--online` | Public host mode (Render): `--compact`, gateway on `$PORT`, secret staff passwords |
+
+**Saving (v2.2).** Set `MONGO_URL` (a MongoDB connection string, for example the free Atlas cluster) or `PERSIST_DIR`
+(a folder) before `python run.py`, and the next start continues the same exchange. Without them nothing is saved.
+Putting it online for free: [DEPLOY.md](DEPLOY.md).
 
 ### Demo accounts
 
@@ -335,10 +361,12 @@ Start the system (`python run.py`), then in a second terminal (use `.venv\Script
 | `python scripts/wallet_test.py` | 15 | Add money, signed withdrawal, replay and forgery refused, watchlist, history, audit |
 | `python scripts/demo_test.py` | 27 | Market overview and demo index, quick start, leaderboard, live board, app files |
 | `python scripts/audit_chain.py` | audit | Rebuilds DSE and LSE from the ledger alone and re-checks every signature |
+| `python scripts/persist_test.py` | 30 | v2.2 saving: starts and stops the system itself; clean restarts, a hard crash, audit after each |
 
-**104 checks** in total; all pass, and the audit passes, on a fresh start (checked on 9 December 2026). The same steps run
-on every push and pull request in [GitHub Actions](.github/workflows/ci.yml). Run the suites against a normal start:
-with `--demo`, the market bots trade into the test orders.
+**104 checks** in the six suites, plus **30** in the restart test; all pass, and the audit passes (checked on
+9 December 2026, also with saving on and validators sharing one process). The same steps run on every push and pull
+request in [GitHub Actions](.github/workflows/ci.yml). Run the suites against a normal start: with `--demo`, the market
+bots trade into the test orders. Stop any running copy before `persist_test.py`: it starts its own.
 
 ### Benchmark
 
@@ -364,6 +392,9 @@ BlockExDSE-/
 │   ├── markets.py                DSE and LSE tickers, price bands, risk notional
 │   ├── audit.py                  independent ledger audit
 │   ├── auth.py, deploy.py        accounts and deployment
+│   ├── persist.py                v2.2 saving: MongoDB or a folder (chain events, snapshots, readable records)
+│   ├── chain_relay.py            v2.2 records every transaction with its block time and replays them on restart
+│   ├── validators.py             v2.2 several validators in one process (--compact)
 ├── dashboard/                    the app (one HTML file), PWA manifest, icons, signing bundle
 ├── tools/dash_parts/             sources of dashboard/index.html (head, core, investor, live, staff, tail)
 ├── scripts/                      test suites, audit and benchmark
@@ -371,6 +402,7 @@ BlockExDSE-/
 ├── docs/images/                  README screenshots and charts
 ├── test/BlockExDSE.test.js       Hardhat tests for the v1 contract API (see Known limits)
 ├── run.py, run_all.sh/.bat       one-command launcher
+├── render.yaml, DEPLOY.md        v2.2 free online deployment (Render + MongoDB Atlas)
 └── Dockerfile, docker-compose.yml, DOCKER.md
 ```
 
@@ -397,6 +429,7 @@ The product name is set in one place: `BRAND` at the top of `tools/dash_parts/co
 
 | Real in the prototype | Simulated |
 |---|---|
+| Saving and restoring the whole exchange (v2.2), checked by replaying the chain and by the audit | |
 | Signatures (investor, validators, reviewer) and their on-chain verification | Identity checks, one-time codes, ID numbers |
 | Withdrawal signatures, the free-cash check, and the audit of deposits and withdrawals | bKash, Nagad, Rocket, bank and card payments; 30-day chart history |
 | Risk score, quorum, price band, nonce and expiry checks in the contract | Money, shares, reference prices, market data |
@@ -412,7 +445,8 @@ Real trading would need a licensed broker and BSEC approval.
 - Orders are scored one at a time, so a large order split into small ones can stay routine. Scoring a trader's total
   value over a time window is the planned fix.
 - Settlement is gross (no netting), so funds are locked per order.
-- Nothing has been tested on separate machines or a public chain.
+- Nothing has been tested on separate machines or a public chain. Online (v2.2), every node still runs inside one
+  free web service, and each start replays the saved transactions, so starts get slower as history grows.
 - `test/BlockExDSE.test.js` still targets the v1 contract API; the Python suites above are the tests for the current
   contract. `tools/film_demo.js` still films the v2.0 screens.
 - The leaderboard reads on-chain balances only for investors who have traded, and caches them for 8 seconds.
@@ -440,7 +474,7 @@ If you use this work, please cite it (GitHub's *Cite this repository* button rea
   author       = {Halder, Prisom and Tithe, Sima Akter and Gouri, Muskan and Hossen, Md. Minhaz},
   title        = {{BlockExDSE}: A Risk-Adaptive Edge Consensus Framework for Blockchain-Based Stock Exchange Settlement},
   year         = {2026},
-  howpublished = {GitHub repository, version 2.1},
+  howpublished = {GitHub repository, version 2.2},
   url          = {https://github.com/whiteSoulX/BlockExDSE-}
 }
 ```

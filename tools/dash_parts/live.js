@@ -126,6 +126,7 @@ function noticeText(n) {
     case "escalated": return { ic: "★", cls: "k-escalated", tx: bn ? `উচ্চ ঝুঁকির অর্ডার: ${tk}-এর ${Q(n.qty)}টি শেয়ার ${num(n.votes)}টি ভ্যালিডেটরের অনুমোদনে নিষ্পন্ন${n.reviewer ? ", সঙ্গে ব্রোকারের পর্যালোচনা" : ""}` : `High-risk order: ${Q(n.qty)} ${tk} settled after ${num(n.votes)} validator approvals${n.reviewer ? " and a broker review" : ""}` };
     case "joined": return { ic: "+", cls: "k-joined", tx: bn ? `${esc(n.name)} অনুশীলন প্রতিযোগিতায় যোগ দিয়েছেন` : `${esc(n.name)} joined the practice challenge` };
     case "validator": return { ic: n.faulty ? "!" : "✓", cls: "k-validator" + (n.faulty ? "" : " ok"), tx: bn ? (n.faulty ? `ভ্যালিডেটর V${num(n.node)} বন্ধ (সিমুলেটেড ত্রুটি)। বাকিরা লেনদেন চালু রাখছে।` : `ভ্যালিডেটর V${num(n.node)} আবার চালু`) : (n.faulty ? `Validator V${n.node} is down (simulated fault). The others keep trading going.` : `Validator V${n.node} is back online`) };
+    case "sim_off": return { ic: "⏹", cls: "k-validator ok", tx: bn ? `ডেমো বাজারের বট বিরতিতে (অ্যাডমিন আবার চালু করতে পারেন)` : `The demo market bots are resting (an admin can switch them back on)` };
     default: return { ic: "•", cls: "k-block", tx: esc(n.kind) };
   }
 }

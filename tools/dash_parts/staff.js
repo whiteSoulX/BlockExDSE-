@@ -206,7 +206,7 @@ function mountRoadmap() {
 }
 /* ───────── guided tour ───────── */
 const TOUR = [
-  { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.1) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
+  { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.2) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
   { t: "1. Create an account", x: "Sign up, enter the demo code shown on screen, then submit an ID number (10 digits, any). At that step your browser creates your signing key. It never leaves the device.", go: ["Open sign-up", async () => { await logoutQuiet(); S.tab = "up"; route(); $("#tour").style.display = "none"; }] },
   { t: "2. Broker approves", x: "A broker approves the request. The address of the key you created is written into both exchange contracts as KYC-verified, with starting cash in each currency.", go: ["Sign in as Broker", () => demoLogin("Broker", "requests")] },
   { t: "3. Alice sells on the DSE", x: "Alice signs a limit sell for 100 GP at 300 BDT. Three of four validators sign it. The contract checks her signature and theirs, locks her shares, and the order rests on the book.", go: ["Sign in as Alice, prefill", () => demoLogin("Alice", "trade", { market: "DSE", side: "SELL", otype: "LIMIT", ticker: "GP", qty: 100, price: 300 })] },
@@ -222,7 +222,9 @@ async function logoutQuiet() { if (S.token) { try { await api("/api/auth/logout"
 async function demoLogin(label, view, prefill) {
   try {
     await logoutQuiet(); if (!S.demo.length) S.demo = await api("/api/demo-accounts");
-    const d = S.demo.find(x => x.label === label); const r = await api("/api/auth/login", { method: "POST", body: { email: d.email, password: d.password } });
+    const d = S.demo.find(x => x.label === label);
+    if (!d) { toast(S.lang === "bn" ? "অনলাইন ডেমোতে ব্রোকার ও অ্যাডমিনের পাসওয়ার্ড গোপন। ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করুন।" : "On the online demo, broker and admin sign in with their own password. Use the sign-in form."); return; }
+    const r = await api("/api/auth/login", { method: "POST", body: { email: d.email, password: d.password } });
     setToken(r.token); keepDemoKey(r); await loadMe();
     if (prefill && prefill.market) { S.market = prefill.market; sessionStorage.setItem("bx_mk", S.market); }
     if (S.me.user.role === "trader") { S.itab = view === "roadmap" ? "me" : view === "trade" ? "trade" : "home"; S.form.price = null; } else S.view = view;

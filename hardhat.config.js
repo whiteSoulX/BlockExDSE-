@@ -12,6 +12,8 @@ module.exports = {
       // without this the local chain's clock runs one second ahead per block when blocks come faster than one a second,
       // and signed orders would then look expired to the contract
       allowBlocksWithSameTimestamp: true,
+      // v2.2: when a saved chain is restored, the new chain starts at the saved chain's first block time (see edge/chain_relay.py)
+      ...(process.env.HH_INITIAL_DATE ? { initialDate: process.env.HH_INITIAL_DATE } : {}),
       mining: bt > 0 ? { auto: false, interval: bt } : { auto: true },
     },
   },
