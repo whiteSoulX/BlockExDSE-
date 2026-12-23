@@ -1,7 +1,7 @@
-/* ═══════════════ BlockExDSE v2.1 dashboard ═══════════════
+/* ═══════════════ BlockExDSE v2.2 dashboard ═══════════════
    One page, two layouts: the investor app (phone first, the poster design) and the staff console (broker, admin).
    Change the product name here once the team has chosen it. */
-const BRAND = { name: "BlockExDSE", letter: "B", long: "Risk-adaptive edge consensus with RACD", project: "v2.1 · blockchain stock exchange" };
+const BRAND = { name: "BlockExDSE", letter: "B", long: "Risk-adaptive edge consensus with RACD", project: "v2.2 · blockchain stock exchange" };
 /* Logo: a block (blockchain, with a chain link) and a rising market line breaking out of it. One drawing, used everywhere. */
 let LOGO_N = 0;
 function logoSVG() {
@@ -47,7 +47,7 @@ const L = {
     market_chip: "demo market", key_ok: "Key on this phone", key_no: "No key on this phone",
     pv: "Portfolio value (demo)", today: "today vs reference", hist_note: "Chart: illustrative history",
     buy: "Buy", sell: "Sell", buy_o: "BUY", sell_o: "SELL", add_money: "Add money", withdraw: "Withdraw",
-    start_title: "New to investing?", start_text: "Make your first practice trade in 6 easy steps. We explain every field.", start_btn: "Start guided trade",
+    start_title: "New to investing?", start_text: "Make your first practice trade in 7 easy steps. We explain every field.", start_btn: "Start guided trade",
     live_order: "Live order", no_orders: "No orders yet. Your first trade will appear here.", just: "just now",
     watchlist: "Watchlist", watch_empty: "Tap the star on a stock to follow it here.", holdings: "Holdings", shares: "shares", see_all: "See all",
     search: "Search company or code", all: "All", sector: "Sector",
@@ -168,7 +168,7 @@ const L = {
     market_chip: "ডেমো বাজার", key_ok: "চাবি এই ফোনে আছে", key_no: "এই ফোনে চাবি নেই",
     pv: "পোর্টফোলিওর মূল্য (ডেমো)", today: "আজ, রেফারেন্সের তুলনায়", hist_note: "চার্ট: দৃষ্টান্তমূলক ইতিহাস",
     buy: "কিনুন", sell: "বেচুন", buy_o: "ক্রয়", sell_o: "বিক্রয়", add_money: "টাকা যোগ", withdraw: "উত্তোলন",
-    start_title: "বিনিয়োগে নতুন?", start_text: "সহজ ৬ ধাপে প্রথম অনুশীলন ট্রেড করুন। প্রতিটি ঘর আমরা বুঝিয়ে দেব।", start_btn: "গাইডসহ ট্রেড শুরু",
+    start_title: "বিনিয়োগে নতুন?", start_text: "সহজ ৭ ধাপে প্রথম অনুশীলন ট্রেড করুন। প্রতিটি ঘর আমরা বুঝিয়ে দেব।", start_btn: "গাইডসহ ট্রেড শুরু",
     live_order: "চলমান অর্ডার", no_orders: "এখনও কোনো অর্ডার নেই। প্রথম ট্রেড এখানে দেখা যাবে।", just: "এইমাত্র",
     watchlist: "নজরতালিকা", watch_empty: "কোনো শেয়ারের তারকায় ট্যাপ করলে তা এখানে দেখাবে।", holdings: "আপনার শেয়ার", shares: "শেয়ার", see_all: "সব দেখুন",
     search: "কোম্পানি বা কোড খুঁজুন", all: "সব", sector: "খাত",

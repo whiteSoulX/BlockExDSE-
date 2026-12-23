@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @title BlockExDSE v2.1 settlement contract (one is deployed per market)
+/// @title BlockExDSE v2.2 settlement contract (one is deployed per market)
 /// @notice The contract trusts no single party:
 ///   1. every order is signed by the investor (EIP-712), so nobody can place an order in another person's name;
 ///   2. every order carries signatures from the edge validators that checked it, and the contract recovers the

@@ -5,7 +5,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: blockexdse:v2.0
+    image: blockexdse:v2.2
     container_name: blockexdse
     restart: unless-stopped
     ports:
@@ -24,7 +24,7 @@ services:
       - DEMO_DELAY=0.35
       # Optional: Simulates block mining interval in ms (0 = instant, e.g. 250 or 500)
       # - BLOCK_TIME_MS=0
-      # Optional: Connect to external or containerized MongoDB for order persistence
+      # Optional: MongoDB connection string for v2.2 full persistence (chain-event replay + gateway snapshots)
       # - MONGO_URL=mongodb://mongodb:27017
     volumes:
       - logs_data:/app/logs

@@ -400,7 +400,7 @@ BlockExDSE-/
 ├── scripts/                      test suites, audit and benchmark
 ├── benchmark_results/            v2.0-reference runs quoted in the report
 ├── docs/images/                  README screenshots and charts
-├── test/BlockExDSE.test.js       Hardhat tests for the v1 contract API (see Known limits)
+├── test/BlockExDSE.test.js       Hardhat tests for the v2.2 contract API
 ├── run.py, run_all.sh/.bat       one-command launcher
 ├── render.yaml, DEPLOY.md        v2.2 free online deployment (Render + MongoDB Atlas)
 └── Dockerfile, docker-compose.yml, DOCKER.md
@@ -447,8 +447,7 @@ Real trading would need a licensed broker and BSEC approval.
 - Settlement is gross (no netting), so funds are locked per order.
 - Nothing has been tested on separate machines or a public chain. Online (v2.2), every node still runs inside one
   free web service, and each start replays the saved transactions, so starts get slower as history grows.
-- `test/BlockExDSE.test.js` still targets the v1 contract API; the Python suites above are the tests for the current
-  contract. `tools/film_demo.js` still films the v2.0 screens.
+- `test/BlockExDSE.test.js` targets the v2.2 contract API (requires installing `ethers`/`chai` locally); the Python suites above run by default in CI. `tools/film_demo.js` still films the v2.0 screens.
 - The leaderboard reads on-chain balances only for investors who have traded, and caches them for 8 seconds.
 
 ## Team

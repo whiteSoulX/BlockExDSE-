@@ -6,7 +6,7 @@ BlockExDSE one-command launcher for Windows, Linux and macOS.
     Windows       :  py run.py             (or double-click run_all.bat)
 
 What it does: installs dependencies on first run, compiles the contract, starts the Hardhat
-chain, deploys, starts three edge nodes, opens the dashboard. Ctrl+C stops everything.
+chain, deploys, starts four edge validators (node 1 is the gateway), opens the dashboard. Ctrl+C stops everything.
 Other chains: set RPC_URL and CHAIN_PRIVATE_KEY (a funded TEST-network key) before running; see README.
 Options: --no-browser   --demo-delay SECONDS   --no-compile   --lan (phone access)   --block-time MS
          --demo   (poster day: live market simulator on, faster order flow, one-tap "Try it now" accounts)
