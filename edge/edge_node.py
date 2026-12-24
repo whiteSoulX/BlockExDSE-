@@ -12,6 +12,7 @@ import contextlib
 import contextvars
 import copy
 import hashlib
+import hmac
 import json
 import os
 import random
@@ -68,7 +69,8 @@ KYC_CACHE: set = set()                                  # (market, address) pair
 # accounts frozen by compliance after KYC: known only to the edge validators, not to the contract
 RESTRICTED = {m: {S.address_of(S.demo_trader_key(n)).lower() for n in MK[m].get("restricted", [])} for m in MK}
 
-HTTP = httpx.Client(timeout=4.0)                        # one keep-alive connection pool for all calls between nodes
+NODE_TOKEN = os.getenv("NODE_TOKEN", "")                # shared secret between the nodes; run.py --online creates it
+HTTP = httpx.Client(timeout=4.0, headers={"X-Node-Token": NODE_TOKEN})   # one pool for all calls between nodes                       # one keep-alive connection pool for all calls between nodes
 app = FastAPI(title=f"BlockExDSE edge node {NODE_ID}")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -366,12 +368,18 @@ def attest(batch: dict) -> dict:
 
 
 # ───────────────────────── validator endpoints (every node) ─────────────────────────
+def node_only(x_node_token: str = Header(default="")):
+    """On a public host only the other nodes may call these routes. Local runs stay open for tests and benchmarks."""
+    if os.getenv("ONLINE", "0") != "1":
+        return
+    if not (NODE_TOKEN and hmac.compare_digest(x_node_token.encode(), NODE_TOKEN.encode())):
+        raise HTTPException(403, "Only the exchange's own nodes may call this.")
 class BatchIn(BaseModel):
     market: str
     orders: list[dict]
 
 
-@app.post("/attest")
+@app.post("/attest", dependencies=[Depends(node_only)])
 def attest_endpoint(b: BatchIn):
     if STATE["link_ms"]:
         time.sleep(STATE["link_ms"] / 1000)             # emulated network distance to this edge site
@@ -392,19 +400,19 @@ def _fault_mode(word: str) -> str:
     return "rogue" if w == "rogue" else ("garbage" if w in ("on", "true", "1", "garbage") else "off")
 
 
-@app.post("/fault/{mode}")
+@app.post("/fault/{mode}", dependencies=[Depends(node_only)])
 def fault(mode: str):
     STATE["fault"] = _fault_mode(mode)
     return {"node": NODE_ID, "faulty": STATE["fault"] != "off", "fault": STATE["fault"]}
 
 
-@app.post("/link/{ms}")
+@app.post("/link/{ms}", dependencies=[Depends(node_only)])
 def link(ms: float):
     STATE["link_ms"] = max(0.0, min(float(ms), 2000.0))
     return {"node": NODE_ID, "link_ms": STATE["link_ms"]}
 
 
-@app.post("/noise/{p_lazy}/{p_drop}")
+@app.post("/noise/{p_lazy}/{p_drop}", dependencies=[Depends(node_only)])
 def noise(p_lazy: float, p_drop: float):
     """Benchmark only: random faults for the quorum-depth experiment (see scripts/benchmark.py, scenarios lazyNN and dropNN)."""
     STATE["p_lazy"] = max(0.0, min(float(p_lazy), 1.0))
