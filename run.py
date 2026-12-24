@@ -377,11 +377,13 @@ def main():
     ap.add_argument("--compact", action="store_true", help="run validators 2-4 in one process (saves memory)")
     ap.add_argument("--online", action="store_true", help="public host mode (Render and similar): see the top of this file")
     a = ap.parse_args()
+    
     if a.online:
         a.no_browser = a.compact = True
 
-    if a.block_time:
-        os.environ["BLOCK_TIME_MS"] = str(a.block_time)
+    if a.online and len(os.getenv("KEY_SECRET", "")) < 32:
+        die("Online mode needs KEY_SECRET: a random secret of at least 32 characters, set on the host.")
+
     say("BlockExDSE launcher\n")
     npm, npx = check_tools()
 
