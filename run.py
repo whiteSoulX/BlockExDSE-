@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import signal
 import socket
@@ -406,7 +407,8 @@ def main():
     if a.demo:
         extra.update(DEMO_SIM="DSE", SIM_EVERY="0.8", QUICKSTART="1")
     if a.online:
-        extra.update(ONLINE="1", QUICKSTART=os.getenv("QUICKSTART", "1"))
+               extra.update(ONLINE="1", QUICKSTART=os.getenv("QUICKSTART", "1"),
+                     NODE_TOKEN=os.getenv("NODE_TOKEN") or secrets.token_hex(32))
     gw_port = int(os.getenv("PORT", "9001")) if a.online else 9001
     gw_host = "0.0.0.0" if (a.lan or a.online) else "127.0.0.1"     # only the gateway is exposed; validators stay local
 
