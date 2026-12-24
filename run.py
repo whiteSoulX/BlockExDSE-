@@ -379,7 +379,7 @@ def main():
     a = ap.parse_args()
     if a.online:
         a.no_browser = a.compact = True
-                if len(os.getenv("KEY_SECRET", "")) < 32:
+    if len(os.getenv("KEY_SECRET", "")) < 32:
             die("Online mode needs KEY_SECRET: a random secret of at least 32 characters, set on the host.")
 
     if a.block_time:
