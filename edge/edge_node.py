@@ -65,6 +65,10 @@ CLIENTS = {code: ContractClient(code) for code in json.loads((ROOT / "deployment
 DEP = next(iter(CLIENTS.values())).dep
 MK = {code: MARKETS[code] for code in CLIENTS}          # market configuration (static) for markets that are deployed
 EDGE_ADDR = DEP["edge_nodes"]
+# a saved exchange only accepts the keys it was deployed with; stop here so that run.py can start a fresh one
+if IS_LEADER and (EDGE_ADDR != {str(i): S.address_of(S.edge_key(i)) for i in range(1, S.N_VALIDATORS + 1)}
+                  or DEP["compliance"] != S.address_of(S.compliance_key())):
+    raise SystemExit("[gateway] KEY_SECRET does not match the keys of the deployed contracts")
 KYC_CACHE: set = set()                                  # (market, address) pairs this node has confirmed on-chain
 # accounts frozen by compliance after KYC: known only to the edge validators, not to the contract
 RESTRICTED = {m: {S.address_of(S.demo_trader_key(n)).lower() for n in MK[m].get("restricted", [])} for m in MK}

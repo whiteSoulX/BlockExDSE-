@@ -6,7 +6,8 @@ Orders are EIP-712 typed data: Order(address trader,bytes32 ticker,uint256 qty,u
 uint256 nonce,uint256 expiry) under the domain (name "BlockExDSE", version "2", chain id, contract address).
 """
 import hashlib
-
+import hmac
+import os
 from eth_abi import encode
 from eth_keys import keys
 from eth_utils import keccak, to_checksum_address
@@ -21,9 +22,20 @@ OTYPES = {"LIMIT": 0, "MARKET": 1}
 N_VALIDATORS = 4
 
 
-# ---- demo keys (deterministic so that the demo is reproducible; never use these outside a test chain) ----
+
+# ---- validator and reviewer keys: secret when KEY_SECRET is set (required online), fixed demo keys on a local run ----
+def _node_key(label: str) -> str:
+    secret = os.getenv("KEY_SECRET", "")
+    if secret:
+        return hmac.new(secret.encode(), label.encode(), hashlib.sha256).hexdigest()
+    return hashlib.sha256(label.encode()).hexdigest()
+
+
 def edge_key(i: int) -> str:
-    return hashlib.sha256(f"blockexdse-edge-{i}".encode()).hexdigest()
+    return _node_key(f"blockexdse-edge-{i}")
+
+
+# demo trader keys stay public on purpose (demo accounts only; never use them outside a test chain)
 
 
 def demo_trader_key(name: str) -> str:
@@ -31,7 +43,7 @@ def demo_trader_key(name: str) -> str:
 
 
 def compliance_key() -> str:
-    return hashlib.sha256(b"blockexdse-compliance").hexdigest()
+       return _node_key("blockexdse-compliance")
 
 
 def address_of(key_hex: str) -> str:

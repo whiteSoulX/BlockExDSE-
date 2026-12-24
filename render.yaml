@@ -17,6 +17,8 @@ services:
         generateValue: true
       - key: BROKER_PASSWORD        # broker@blockexdse.demo password: random, see the service's Environment page
         generateValue: true
+      - key: KEY_SECRET             # secret behind the validator and reviewer keys; keep it unchanged between deploys
+        generateValue: true
       - key: PORT
         value: "9001"
       - key: QUICKSTART             # "Try it now" practice accounts for visitors (0 turns them off)
