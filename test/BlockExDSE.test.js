@@ -1,110 +1,298 @@
-// Standard Hardhat + mocha/chai test file.
+// Hardhat + Mocha/Chai test suite for the BlockExDSE v2.2 settlement contract.
 //
-// NOTE FOR THE TEAM: this file uses the normal `npx hardhat test` workflow
-// that every Hardhat tutorial teaches. It will work exactly as written on
-// your own laptops with normal internet access (Hardhat downloads the
-// Solidity compiler automatically the first time you run it).
+// Prerequisites to run this suite:
+//   npm install --no-save @nomicfoundation/hardhat-ethers ethers chai
+//   (or install @nomicfoundation/hardhat-toolbox and require it in hardhat.config.js)
+//   Then run: npx hardhat test
 //
-// The sandbox this was originally built in could not reach the compiler
-// download server, so scripts/deploy-and-test.js was used there instead as
-// a workaround (manual solc via npm + explicit deployment). Once you're on
-// your own machines, just run:
-//   npx hardhat test
-// and this file is what will actually run.
+// Note: These dev packages are not pinned in package.json so `npm ci` in CI stays lean;
+// the end-to-end Python suites in scripts/ remain the default CI checks.
 
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 
-describe("BlockExDSE", function () {
-  let contract, admin, buyer, seller, outsider;
+describe("BlockExDSE v2.2", function () {
+  const GP = ethers.encodeBytes32String("GP");
+  const REF = 300n;
+  const BAND_BPS = 875n; // ±8.75% (DSE slab for 201–500 BDT; allowed whole range 274..326)
+  const RISK_NOTIONAL = 500_000n;
+  const START_CASH = 2_000_000n;
+  const START_SHARES = 2_500n;
+
+  let contract, domain;
+  let admin, compliance, outsider;
+  let v1, v2, v3, v4;
+  let buyer, seller;
+  let nonceSeq = 1n;
+
+  const nextNonce = () => nonceSeq++;
+  const futureExpiry = async (sec = 3600) => {
+    const blk = await ethers.provider.getBlock("latest");
+    return BigInt(blk.timestamp) + BigInt(sec);
+  };
+
+  const ORDER_TYPES = {
+    Order: [
+      { name: "trader", type: "address" },
+      { name: "ticker", type: "bytes32" },
+      { name: "qty", type: "uint256" },
+      { name: "price", type: "uint256" },
+      { name: "side", type: "uint8" },
+      { name: "otype", type: "uint8" },
+      { name: "nonce", type: "uint256" },
+      { name: "expiry", type: "uint256" },
+    ],
+  };
+
+  const ATTEST_TYPES = {
+    Attestation: [{ name: "batchRoot", type: "bytes32" }],
+  };
+
+  const CANCEL_TYPES = {
+    Cancel: [{ name: "orderId", type: "uint256" }],
+  };
+
+  const WITHDRAW_TYPES = {
+    Withdraw: [
+      { name: "trader", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "nonce", type: "uint256" },
+      { name: "expiry", type: "uint256" },
+    ],
+  };
+
+  async function makeOrder(signer, { ticker = GP, qty = 10n, price = REF, side = 0, otype = 0, nonce, expiry } = {}) {
+    const o = {
+      trader: signer.address,
+      ticker,
+      qty: BigInt(qty),
+      price: BigInt(price),
+      side,
+      otype,
+      nonce: nonce !== undefined ? BigInt(nonce) : nextNonce(),
+      expiry: expiry !== undefined ? BigInt(expiry) : await futureExpiry(),
+    };
+    const sig = await signer.signTypedData(domain, ORDER_TYPES, o);
+    return { order: o, sig };
+  }
+
+  async function attestBatch(orders, signers) {
+    const hashes = [];
+    for (const o of orders) hashes.push(await contract.hashOrder(o));
+    const batchRoot = ethers.keccak256(ethers.concat(hashes));
+    const sigs = [];
+    for (const s of signers) sigs.push(await s.signTypedData(domain, ATTEST_TYPES, { batchRoot }));
+    return ethers.concat(sigs);
+  }
+
+  async function placeSingle(traderSigner, validatorSigners, opts = {}, compSigner = null) {
+    const { order, sig } = await makeOrder(traderSigner, opts);
+    const attSigs = await attestBatch([order], validatorSigners);
+    const compSig = compSigner
+      ? await attestBatch([order], [compSigner])
+      : "0x";
+    return {
+      order,
+      sig,
+      attSigs,
+      compSig,
+      txPromise: contract.placeOrders([order], [sig], attSigs, compSig),
+    };
+  }
 
   beforeEach(async function () {
-    [admin, buyer, seller, outsider] = await ethers.getSigners();
-
+    [admin, compliance, buyer, seller, outsider, v1, v2, v3, v4] = await ethers.getSigners();
     const Factory = await ethers.getContractFactory("BlockExDSE");
     contract = await Factory.deploy();
     await contract.waitForDeployment();
 
-    await contract.verifyParticipant(buyer.address);
-    await contract.verifyParticipant(seller.address);
+    const net = await ethers.provider.getNetwork();
+    domain = {
+      name: "BlockExDSE",
+      version: "2",
+      chainId: net.chainId,
+      verifyingContract: await contract.getAddress(),
+    };
+
+    await contract.setValidators([v1.address, v2.address, v3.address, v4.address]);
+    await contract.setCompliance(compliance.address);
+    await contract.setRiskNotional(RISK_NOTIONAL);
+    await contract.setTicker(GP, REF, BAND_BPS);
+    await contract.registerTrader(buyer.address, START_CASH);
+    await contract.registerTrader(seller.address, START_CASH);
+    await contract.creditShares(seller.address, GP, START_SHARES);
   });
 
-  describe("KYC enforcement (Parameter P17)", function () {
-    it("rejects orders from unverified participants", async function () {
-      await expect(
-        contract.connect(outsider).placeOrder("DSEX", 0, 100, 50)
-      ).to.be.revertedWith("BlockExDSE: participant not KYC verified");
+  describe("RACD risk scoring", function () {
+    it("scores routine orders below 5000 (tier 0)", async function () {
+      const score = await contract.riskScore(GP, 10n, REF, 0);
+      expect(score).to.be.lt(5000n);
+      expect(await contract.riskTier(GP, 10n, REF, 0)).to.equal(0);
     });
 
-    it("allows orders from verified participants", async function () {
-      await expect(contract.connect(buyer).placeOrder("DSEX", 0, 100, 50)).to.not.be.reverted;
-    });
-  });
-
-  describe("Order placement", function () {
-    it("rejects zero quantity", async function () {
-      await expect(
-        contract.connect(buyer).placeOrder("DSEX", 0, 0, 50)
-      ).to.be.revertedWith("BlockExDSE: quantity must be positive");
+    it("escalates large orders (tier 1)", async function () {
+      const score = await contract.riskScore(GP, 1700n, REF, 0);
+      expect(score).to.be.gte(5000n);
+      expect(await contract.riskTier(GP, 1700n, REF, 0)).to.equal(1);
     });
 
-    it("rejects zero price", async function () {
-      await expect(
-        contract.connect(buyer).placeOrder("DSEX", 0, 100, 0)
-      ).to.be.revertedWith("BlockExDSE: price must be positive");
-    });
-
-    it("emits OrderPlaced with correct fields", async function () {
-      await expect(contract.connect(buyer).placeOrder("DSEX", 0, 100, 50))
-        .to.emit(contract, "OrderPlaced")
-        .withArgs(1, buyer.address, "DSEX", 0, 100, 50);
+    it("escalates orders far from reference price (tier 1)", async function () {
+      const score = await contract.riskScore(GP, 1n, 320n, 0);
+      expect(score).to.be.gte(5000n);
+      expect(await contract.riskTier(GP, 1n, 320n, 0)).to.equal(1);
     });
   });
 
-  describe("Matching and settlement — full lifecycle", function () {
-    it("matches and settles a buy/sell pair, anchoring an off-chain hash", async function () {
-      await contract.connect(buyer).placeOrder("DSEX", 0, 100, 50);
-      await contract.connect(seller).placeOrder("DSEX", 1, 100, 50);
+  describe("Consensus & security checks", function () {
+    it("accepts a valid routine order with 3 of 4 validators and locks cash", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: REF, side: 0 });
+      await expect(txPromise).to.emit(contract, "OrderPlaced");
+      expect(await contract.lockedCash(buyer.address)).to.equal(10n * REF);
+      expect(await contract.cash(buyer.address)).to.equal(START_CASH - 10n * REF);
+    });
 
-      await expect(contract.recordMatch(1, 2, 50, 100))
-        .to.emit(contract, "OrdersMatched")
-        .withArgs(1, 1, 2, 50, 100);
+    it("rejects unverified traders even with 4 valid validator signatures", async function () {
+      const { txPromise } = await placeSingle(outsider, [v1, v2, v3, v4], { qty: 10n, price: REF, side: 0 });
+      await expect(txPromise).to.be.revertedWith("trader not KYC verified");
+    });
 
-      const fakeHash = ethers.keccak256(ethers.toUtf8Bytes("off-chain-record"));
-      await expect(contract.settleTrade(1, fakeHash))
+    it("rejects a forged investor signature even with 4 validator signatures", async function () {
+      const forgedOrder = {
+        trader: buyer.address,
+        ticker: GP,
+        qty: 10n,
+        price: REF,
+        side: 0,
+        otype: 0,
+        nonce: nextNonce(),
+        expiry: await futureExpiry(),
+      };
+      const badSig = await outsider.signTypedData(domain, ORDER_TYPES, forgedOrder);
+      const attSigs = await attestBatch([forgedOrder], [v1, v2, v3, v4]);
+      await expect(contract.placeOrders([forgedOrder], [badSig], attSigs, "0x"))
+        .to.be.revertedWith("bad trader signature");
+    });
+
+    it("rejects insufficient quorum on routine orders (1 or 2 sigs)", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1], { qty: 10n, price: REF, side: 0 });
+      await expect(txPromise).to.be.revertedWith("quorum not reached");
+    });
+
+    it("rejects duplicate validator signatures", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1, v1, v1], { qty: 10n, price: REF, side: 0 });
+      await expect(txPromise).to.be.revertedWith("duplicate validator signature");
+    });
+
+    it("rejects unknown validator signatures", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1, v2, outsider], { qty: 10n, price: REF, side: 0 });
+      await expect(txPromise).to.be.revertedWith("unknown validator");
+    });
+
+    it("prevents downgrading an escalated order to 3 validator signatures", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1, v2, v3], { qty: 1700n, price: REF, side: 0 });
+      await expect(txPromise).to.be.revertedWith("quorum not reached for escalated order");
+    });
+
+    it("accepts an escalated order with 4 validators", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1, v2, v3, v4], { qty: 1700n, price: REF, side: 0 });
+      await expect(txPromise).to.emit(contract, "OrderAttested");
+    });
+
+    it("accepts an escalated order with 3 validators + 1 compliance reviewer", async function () {
+      const { txPromise } = await placeSingle(buyer, [v1, v2, v3], { qty: 1700n, price: REF, side: 0 }, compliance);
+      await expect(txPromise).to.emit(contract, "OrderAttested");
+    });
+
+    it("rejects replayed nonces, expired orders, and out-of-band prices", async function () {
+      const fixedNonce = nextNonce();
+      const first = await placeSingle(buyer, [v1, v2, v3], { qty: 1n, price: REF, side: 0, nonce: fixedNonce });
+      await first.txPromise;
+
+      const replay = await placeSingle(buyer, [v1, v2, v3], { qty: 1n, price: REF, side: 0, nonce: fixedNonce });
+      await expect(replay.txPromise).to.be.revertedWith("nonce already used");
+
+      const expired = await placeSingle(buyer, [v1, v2, v3, v4], {
+        qty: 1n,
+        price: REF,
+        side: 0,
+        expiry: (await futureExpiry(-60)),
+      });
+      await expect(expired.txPromise).to.be.revertedWith("order expired");
+
+      const outOfBand = await placeSingle(buyer, [v1, v2, v3, v4], { qty: 1n, price: 350n, side: 0 });
+      await expect(outOfBand.txPromise).to.be.revertedWith("price outside band");
+    });
+  });
+
+  describe("Matching, settlement, cancellation, and hash anchoring", function () {
+    it("matches a crossing pair at the resting price, refunds price improvement, and anchors once", async function () {
+      await (await placeSingle(seller, [v1, v2, v3], { qty: 10n, price: 295n, side: 1 })).txPromise;
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: 300n, side: 0 })).txPromise;
+
+      await expect(contract.matchOrders(2n, 1n))
         .to.emit(contract, "TradeSettled")
-        .withArgs(1, 1, buyer.address, seller.address, fakeHash);
+        .withArgs(1n, 2n, 1n, 10n, 295n);
 
-      const settlement = await contract.getSettlement(1);
-      expect(settlement.buyer).to.equal(buyer.address);
-      expect(settlement.seller).to.equal(seller.address);
-      expect(settlement.totalAmount).to.equal(50n * 100n);
+      expect(await contract.cash(buyer.address)).to.equal(START_CASH - 10n * 295n);
+      expect(await contract.cash(seller.address)).to.equal(START_CASH + 10n * 295n);
+      expect(await contract.holdings(buyer.address, GP)).to.equal(10n);
+      expect(await contract.lockedCash(buyer.address)).to.equal(0n);
+      expect(await contract.lockedShares(seller.address, GP)).to.equal(0n);
 
-      // Parameter P9: Hash Anchor Integrity
-      expect(await contract.verifyOffChainHash(1, fakeHash)).to.equal(true);
-      const wrongHash = ethers.keccak256(ethers.toUtf8Bytes("tampered-record"));
-      expect(await contract.verifyOffChainHash(1, wrongHash)).to.equal(false);
+      const recHash = ethers.keccak256(ethers.toUtf8Bytes("off-chain-trade-1"));
+      await expect(contract.anchorHash(1n, recHash)).to.emit(contract, "HashAnchored").withArgs(1n, recHash);
+      await expect(contract.anchorHash(1n, recHash)).to.be.revertedWith("already anchored");
+    });
+    
+    it("refuses to match an order after it has expired (B-03)", async function () {
+      await (await placeSingle(seller, [v1, v2, v3], { qty: 10n, price: 300n, side: 1, expiry: await futureExpiry(60) })).txPromise;
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: 300n, side: 0 })).txPromise;
+      await ethers.provider.send("evm_increaseTime", [120]);
+      await ethers.provider.send("evm_mine", []);
+      await expect(contract.matchOrders(2n, 1n)).to.be.revertedWith("order expired");
     });
 
-    it("only allows delegates to record matches (double-spend / access control)", async function () {
-      await contract.connect(buyer).placeOrder("DSEX", 0, 100, 50);
-      await contract.connect(seller).placeOrder("DSEX", 1, 100, 50);
+    it("rejects self-trading", async function () {
+      await contract.creditShares(buyer.address, GP, 50n);
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 5n, price: 300n, side: 1 })).txPromise;
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 5n, price: 300n, side: 0 })).txPromise;
+      await expect(contract.matchOrders(2n, 1n)).to.be.revertedWith("self trade");
+    });
 
-      await expect(
-        contract.connect(buyer).recordMatch(1, 2, 50, 100)
-      ).to.be.revertedWith("BlockExDSE: caller is not an elected delegate");
+    it("requires investor signature to cancel a live limit order and unlocks funds", async function () {
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: 290n, side: 0 })).txPromise;
+      const badCancelSig = await outsider.signTypedData(domain, CANCEL_TYPES, { orderId: 1n });
+      await expect(contract.cancelOrder(1n, badCancelSig)).to.be.revertedWith("cancel not signed by the trader");
+
+      const okCancelSig = await buyer.signTypedData(domain, CANCEL_TYPES, { orderId: 1n });
+      await expect(contract.cancelOrder(1n, okCancelSig)).to.emit(contract, "OrderCancelled").withArgs(1n, 10n);
+      expect(await contract.lockedCash(buyer.address)).to.equal(0n);
+      expect(await contract.cash(buyer.address)).to.equal(START_CASH);
     });
   });
 
-  describe("Order cancellation", function () {
-    it("lets a trader cancel their own pending order", async function () {
-      await contract.connect(buyer).placeOrder("DSEX", 0, 100, 50);
-      await expect(contract.connect(buyer).cancelOrder(1)).to.emit(contract, "OrderCancelled").withArgs(1);
-    });
+  describe("Wallet (deposit and signed withdrawal)", function () {
+    it("deposits cash and allows signed withdrawal only from free cash", async function () {
+      await expect(contract.depositCash(buyer.address, 50_000n))
+        .to.emit(contract, "CashDeposited")
+        .withArgs(buyer.address, 50_000n);
 
-    it("prevents cancelling someone else's order", async function () {
-      await contract.connect(buyer).placeOrder("DSEX", 0, 100, 50);
-      await expect(contract.connect(seller).cancelOrder(1)).to.be.revertedWith("BlockExDSE: not your order");
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 100n, price: 300n, side: 0 })).txPromise;
+      const freeCash = await contract.cash(buyer.address);
+
+      const badReq = { trader: buyer.address, amount: freeCash + 1n, nonce: nextNonce(), expiry: await futureExpiry() };
+      const badSig = await buyer.signTypedData(domain, WITHDRAW_TYPES, badReq);
+      await expect(contract.withdrawCash(badReq.trader, badReq.amount, badReq.nonce, badReq.expiry, badSig))
+        .to.be.revertedWith("insufficient free cash");
+
+      const req = { trader: buyer.address, amount: 10_000n, nonce: nextNonce(), expiry: await futureExpiry() };
+      const sig = await buyer.signTypedData(domain, WITHDRAW_TYPES, req);
+      await expect(contract.withdrawCash(req.trader, req.amount, req.nonce, req.expiry, sig))
+        .to.emit(contract, "CashWithdrawn")
+        .withArgs(buyer.address, 10_000n);
+
+      await expect(contract.withdrawCash(req.trader, req.amount, req.nonce, req.expiry, sig))
+        .to.be.revertedWith("nonce already used");
     });
   });
 });
