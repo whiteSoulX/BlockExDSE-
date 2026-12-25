@@ -274,6 +274,7 @@ contract BlockExDSE {
         require(b.remaining > 0 && s.remaining > 0, "nothing left to match");
         require(b.price >= s.price, "prices do not cross");
         require(b.trader != s.trader, "self trade");
+        require(block.timestamp <= b.expiry && block.timestamp <= s.expiry, "order expired");
         qty = b.remaining < s.remaining ? b.remaining : s.remaining;
         price = buyId < sellId ? b.price : s.price;         // the resting (earlier) order sets the price
         lockedCash[b.trader] -= qty * uint256(b.price);
