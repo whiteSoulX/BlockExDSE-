@@ -1,5 +1,9 @@
 /** Minimal Hardhat config: compile + local node only (deploy is done from Python).
  *  BLOCK_TIME_MS=500 makes the local chain mine one block every 500 ms (like a real chain) instead of instantly. */
+// plugins for the contract tests; skipped when not installed, so the app still starts without them
+for (const plugin of ["@nomicfoundation/hardhat-ethers", "@nomicfoundation/hardhat-chai-matchers"]) {
+  try { require(plugin); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+}
 const bt = parseInt(process.env.BLOCK_TIME_MS || "0", 10);
 module.exports = {
   solidity: {
