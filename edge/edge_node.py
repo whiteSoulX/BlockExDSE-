@@ -776,6 +776,24 @@ def collect(m, orders, required, ask_all=False):
 def record_hash(trade: dict) -> str:
     return hashlib.sha256(json.dumps(trade, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
+def release_expired(cl, o) -> bool:
+    """An expired resting order cannot trade: cancel it, which returns the locked cash or shares. False if not expired."""
+    try:
+        c = cl.cancel(o["chain_id"])     # without a signature the contract accepts this only for an expired limit order
+    except RuntimeError:
+        return False
+    rec = ORDERS.get(o["id"])
+    if rec:
+        rec.update(cancelled_qty=o["remaining"], cancel_tx=c["tx"], status="part_filled" if rec["filled"] else "cancelled")
+        rec["gas_total"] += c["gas"]
+        rec["tx_count"] += 1
+        rec["stages"]["cancelled"] = now_ms()
+        rec["notes"].append("expired: removed from the order book")
+        STORE.save(rec)
+    o["remaining"] = 0                   # try_match drops empty orders from the book
+    bump()
+    return True
+
 
 def try_match(rec):
     """Match the new on-chain order against crossing resting orders (price-time priority)."""
@@ -800,6 +818,8 @@ def try_match(rec):
         try:
             r = cl.match(buy["chain_id"], sell["chain_id"])
         except Exception as e:
+            if "order expired" in str(e) and release_expired(cl, o):
+                continue
             rec["notes"].append(f"match with {o['id']} skipped: {e}")
             continue
         qty, price = r["qty"], r["price"]
