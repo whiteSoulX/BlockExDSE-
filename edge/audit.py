@@ -52,6 +52,7 @@ def audit_market(cl, trade_log=None) -> dict:
     cfg = cl.config()
     validators = [a.lower() for a in cfg["validators"]]
     compliance = cfg["compliance"].lower()
+    reviewers = [compliance] + ([cfg["compliance2"].lower()] if cfg.get("compliance2") else [])
     std, esc, risk_notional = cfg["quorum_std"], cfg["quorum_esc"], cfg["risk_notional"]
     events = _events(cl)
     checks, problems = [], []
@@ -85,9 +86,10 @@ def audit_market(cl, trade_log=None) -> dict:
                 except ValueError:
                     signers.append("?")
             comp = False
-            if len(bytes(args["compSig"])) == 65:
+            cs = bytes(args["compSig"])
+            if len(cs) == 65 * len(reviewers):              # every reviewer must have signed
                 try:
-                    comp = S.recover(dig, bytes(args["compSig"])).lower() == compliance
+                    comp = all(S.recover(dig, cs[k * 65:(k + 1) * 65]).lower() == who for k, who in enumerate(reviewers))
                 except ValueError:
                     comp = False
             tx_cache[txh] = (ins, hashes, [bytes(x) for x in args["traderSigs"]], signers, comp)

@@ -188,6 +188,17 @@ class ContractClient:
     def set_validators(self, addrs):
         return self._tx(self.c.functions.setValidators([Web3.to_checksum_address(a) for a in addrs]))
 
+    def set_second_reviewer(self, addr):
+        return self._tx(self.c.functions.setSecondReviewer(Web3.to_checksum_address(addr)))
+
+    def second_reviewer(self):
+        """The second reviewer's address, or None (also for a contract deployed before B-12)."""
+        try:
+            a = self.c.functions.compliance2().call()
+        except Exception:
+            return None
+        return a if int(a, 16) else None
+
     def set_compliance(self, addr):
         return self._tx(self.c.functions.setCompliance(Web3.to_checksum_address(addr)))
 
@@ -234,5 +245,5 @@ class ContractClient:
     def config(self):
         f = self.c.functions
         return {"quorum_std": f.quorumStd().call(), "quorum_esc": f.quorumEsc().call(), "validators": f.getValidators().call(),
-                "compliance": f.compliance().call(), "risk_notional": f.riskNotional().call(), "domain": S.hx(self.domain),
+                "compliance": f.compliance().call(), "compliance2": self.second_reviewer(), "risk_notional": f.riskNotional().call(), "domain": S.hx(self.domain),
                 "risk_window": self.risk_window()}

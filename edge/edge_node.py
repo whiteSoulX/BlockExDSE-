@@ -1062,7 +1062,7 @@ def cancel_order(oid: str, b: CancelIn | None = None, u=Depends(current_user)):
 @app.get("/api/review")
 def review_list(_=Depends(staff_user)):
     _leader_only()
-    keys = ("id", "ts", "trader_name", "market", "ticker", "side", "otype", "qty", "price", "risk", "votes", "held")
+    keys = ("id", "ts", "trader_name", "market", "ticker", "side", "otype", "qty", "price", "risk", "votes", "held", "approvals")
     return sorted(({k: r.get(k) for k in keys} for r in HELD.values() if r["status"] == "held"), key=lambda r: r["id"])
 
 
@@ -1079,8 +1079,21 @@ def review_decide(oid: str, d: ReviewIn, staff=Depends(staff_user)):
         rec = HELD.get(oid)
         if not rec or rec["status"] != "held":
             raise HTTPException(404, "This order is not waiting for review.")
+        approvals = rec.get("approvals") or {}
+        two = bool(CLIENTS[rec["market"]].second_reviewer())
+        if d.approve and two:                       # the broker and the admin must both approve
+            role = staff["role"]
+            if role in approvals:
+                raise HTTPException(409, "You have already approved this order. The other reviewer must approve it too.")
+            approvals = rec["approvals"] = {**approvals, role: staff["name"]}
+            waiting = [r for r in ("broker", "admin") if r not in approvals]
+            if waiting:
+                STORE.save(rec)
+                bump()
+                return {"id": oid, "status": "held", "waiting_for": waiting[0]}
         HELD.pop(oid, None)
-        rec["review"] = {"by": staff["name"], "approved": d.approve, "at": now_ms(), "reason": (d.reason or "")[:200]}
+        by = " and ".join(approvals.values()) if d.approve and two else staff["name"]
+        rec["review"] = {"by": by, "approved": d.approve, "at": now_ms(), "reason": (d.reason or "")[:200]}
         if not d.approve:
             rec["error"], rec["rejected_by"] = "rejected at compliance review", "review"
             rec["stages"]["rejected"] = now_ms()
@@ -1092,7 +1105,10 @@ def review_decide(oid: str, d: ReviewIn, staff=Depends(staff_user)):
             rec["votes"]["compliance"] = True
             try:
                 stage(rec, "consensus")
-                settle(rec, sigs, S.sign(S.compliance_key(), dig))
+                comp_sig = S.sign(S.compliance_key(), dig)                 # the broker's approval
+                if two:
+                    comp_sig += S.sign(S.compliance2_key(), dig)            # the admin's approval
+                settle(rec, sigs, comp_sig)
             except Exception as e:
                 rec["error"] = str(e)[:200]
                 rec["rejected_by"] = "contract"

@@ -46,6 +46,7 @@ def main():
         cl = ContractClient(code)
         cl.set_validators(validators)                        # the only keys whose signatures count as attestations
         cl.set_compliance(compliance)
+        cl.set_second_reviewer(S.address_of(S.compliance2_key()))
         cl.set_risk_notional(cfg["risk_notional"])
         cl.set_risk_window(cfg.get("risk_window", 0))
         for sym, meta in cfg["tickers"].items():             # reference price and band live on-chain: anyone can audit them
