@@ -153,6 +153,15 @@ class ContractClient:
         r["first_id"] = min(ids)                             # ids of a batch are consecutive
         return r
 
+    def replace_order(self, old_id, cancel_sig, order, trader_sig, att_sigs=b"", comp_sig=b""):
+        """Cancel a resting order and place its replacement in one transaction. Returns the new on-chain order id."""
+        if not hasattr(self.c.functions, "replaceOrder"):        # a contract deployed before B-16
+            raise RuntimeError("this exchange must be reset before orders can be changed")
+        r = self._do(self.c.functions.replaceOrder(int(old_id), bytes(cancel_sig), [S.order_tuple(order)], [bytes(trader_sig)],
+                                                   bytes(att_sigs), bytes(comp_sig)))
+        r["first_id"] = self.c.events.OrderPlaced().process_receipt(r.pop("rcpt"), errors=DISCARD)[0]["args"]["id"]
+        return r
+
     def match(self, buy_id, sell_id):
         r = self._do(self.c.functions.matchOrders(int(buy_id), int(sell_id)))
         a = self.c.events.TradeSettled().process_receipt(r.pop("rcpt"), errors=DISCARD)[0]["args"]

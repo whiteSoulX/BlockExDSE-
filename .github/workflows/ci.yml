@@ -60,6 +60,9 @@ jobs:
       - name: Frozen accounts cannot trade
         run: .venv/bin/python scripts/freeze_test.py
 
+      - name: Resting orders can be changed
+        run: .venv/bin/python scripts/replace_test.py
+
       - name: Independent ledger audit
         run: .venv/bin/python scripts/audit_chain.py
 

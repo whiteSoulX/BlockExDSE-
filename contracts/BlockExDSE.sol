@@ -247,6 +247,33 @@ contract BlockExDSE {
     function placeOrders(OrderIn[] calldata ins, bytes[] calldata traderSigs, bytes calldata attSigs, bytes calldata compSig)
         external onlyEdge returns (uint256 firstId)
     {
+        return _place(ins, traderSigs, attSigs, compSig);
+    }
+
+    /// B-16: changing a resting order. The old order is cancelled and the new one placed in one transaction: if the new
+    /// one is refused for any reason, the old one stays as it was. The new order needs its own investor and validator
+    /// signatures, gets a new id and therefore a new place in the queue.
+    function replaceOrder(uint256 oldId, bytes calldata cancelSig, OrderIn[] calldata ins, bytes[] calldata traderSigs,
+                          bytes calldata attSigs, bytes calldata compSig) external onlyEdge returns (uint256)
+    {
+        _checkReplace(oldId, cancelSig, ins);
+        _cancel(oldId);                                      // first, so the new order can use the released cash or shares
+        return _place(ins, traderSigs, attSigs, compSig);
+    }
+
+    function _checkReplace(uint256 oldId, bytes calldata cancelSig, OrderIn[] calldata ins) internal view {
+        require(ins.length == 1, "bad batch");
+        Order storage o = orders[oldId];
+        require(o.remaining > 0, "nothing to replace");
+        require(o.otype == 0, "only a limit order can be changed");
+        require(ins[0].trader == o.trader && ins[0].ticker == o.ticker && ins[0].side == uint8(o.side) && ins[0].otype == 0,
+                "replacement does not match the order");
+        require(cancelSig.length == 65 && _recover(cancelDigest(oldId), cancelSig) == o.trader, "cancel not signed by the trader");
+    }
+
+    function _place(OrderIn[] calldata ins, bytes[] calldata traderSigs, bytes calldata attSigs, bytes calldata compSig)
+        internal returns (uint256 firstId)
+    {
         require(ins.length > 0 && ins.length == traderSigs.length, "bad batch");
         bytes32[] memory hashes = new bytes32[](ins.length);
         for (uint256 i = 0; i < ins.length; i++) hashes[i] = hashOrder(ins[i]);
@@ -356,6 +383,11 @@ contract BlockExDSE {
         if (o.otype == 0 && block.timestamp <= o.expiry) {
             require(sig.length == 65 && _recover(cancelDigest(id), sig) == o.trader, "cancel not signed by the trader");
         }
+        _cancel(id);
+    }
+
+    function _cancel(uint256 id) internal {
+        Order storage o = orders[id];
         uint256 rem = o.remaining;
         o.remaining = 0;
         o.status = Status.Cancelled;
