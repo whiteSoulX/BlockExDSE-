@@ -157,6 +157,24 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Two reviewers (B-12)", function () {
+    it("refuses one reviewer key alone and accepts both together", async function () {
+      const reviewer2 = (await ethers.getSigners())[9];
+      await contract.setSecondReviewer(reviewer2.address);
+      const { order, sig } = await makeOrder(buyer, { qty: 1700n });
+      const attSigs = await attestBatch([order], [v1, v2, v3]);
+      const one = await attestBatch([order], [compliance]);
+      const twice = await attestBatch([order], [compliance, compliance]);
+      const both = await attestBatch([order], [compliance, reviewer2]);
+      for (const bad of [one, twice]) {
+        await expect(contract.placeOrders([order], [sig], attSigs, bad))
+          .to.be.revertedWith("quorum not reached for escalated order");
+      }
+      await expect(contract.placeOrders([order], [sig], attSigs, both)).to.emit(contract, "OrderAttested");
+      await expect(contract.setSecondReviewer(compliance.address)).to.be.revertedWith("reviewers must differ");
+    });
+  });
+
   describe("Consensus & security checks", function () {
     it("accepts a valid routine order with 3 of 4 validators and locks cash", async function () {
       const { txPromise } = await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: REF, side: 0 });

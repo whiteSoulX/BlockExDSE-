@@ -45,6 +45,7 @@ contract BlockExDSE {
 
     address public admin;
     address public compliance;            // human reviewer key: may stand in for ONE validator on an escalated order
+    address public compliance2;           // second reviewer: when set, BOTH reviewers must sign
     uint256 public orderCount;
     uint256 public tradeCount;
     uint256 public riskNotional;          // order value at which the size part of the risk score is full
@@ -91,7 +92,14 @@ contract BlockExDSE {
 
     // ───────────── administration ─────────────
     function setEdgeNode(address a, bool ok) external onlyAdmin { edgeNode[a] = ok; }
-    function setCompliance(address a) external onlyAdmin { compliance = a; }
+    function setCompliance(address a) external onlyAdmin {
+        require(a == address(0) || a != compliance2, "reviewers must differ");
+        compliance = a;
+    }
+    function setSecondReviewer(address a) external onlyAdmin {
+        require(a == address(0) || a != compliance, "reviewers must differ");
+        compliance2 = a;
+    }
     function setRiskNotional(uint256 v) external onlyAdmin { riskNotional = v; }
     function setRiskWindow(uint256 v) external onlyAdmin { riskWindow = v; }
     function setTicker(bytes32 ticker, uint256 ref, uint256 bandBps) external onlyAdmin {
@@ -227,7 +235,7 @@ contract BlockExDSE {
     /// @param ins        one or more signed orders (a batch shares one round of validator signatures)
     /// @param traderSigs the investor's signature for each order
     /// @param attSigs    65-byte validator signatures, concatenated, over attestDigest(keccak256(all order hashes))
-    /// @param compSig    optional signature of the compliance reviewer over the same digest
+    /// @param compSig    optional reviewer signatures over the same digest (both reviewers, in order, when two are set)
     function placeOrders(OrderIn[] calldata ins, bytes[] calldata traderSigs, bytes calldata attSigs, bytes calldata compSig)
         external onlyEdge returns (uint256 firstId)
     {
@@ -246,7 +254,13 @@ contract BlockExDSE {
 
     function _attestation(bytes32 digest, bytes calldata attSigs, bytes calldata compSig) internal view returns (Att memory a) {
         (a.votes, a.bitmap) = _countValidators(digest, attSigs);
-        a.comp = compSig.length == 65 && compliance != address(0) && _recover(digest, compSig) == compliance;
+        a.comp = _reviewed(digest, compSig);
+    }
+
+    function _reviewed(bytes32 digest, bytes calldata sigs) internal view returns (bool) {
+        if (compliance == address(0)) return false;
+        if (compliance2 == address(0)) return sigs.length == 65 && _recover(digest, sigs) == compliance;
+        return sigs.length == 130 && _recover(digest, sigs[:65]) == compliance && _recover(digest, sigs[65:]) == compliance2;
     }
 
     function _countValidators(bytes32 digest, bytes calldata sigs) internal view returns (uint8 n, uint256 bitmap) {

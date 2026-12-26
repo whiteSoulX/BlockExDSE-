@@ -42,6 +42,10 @@ def demo_trader_key(name: str) -> str:
     return hashlib.sha256(f"blockexdse-trader-{name}".encode()).hexdigest()
 
 
+def compliance2_key() -> str:
+    return _node_key("blockexdse-compliance-2")
+
+
 def compliance_key() -> str:
        return _node_key("blockexdse-compliance")
 
