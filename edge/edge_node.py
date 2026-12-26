@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from web3 import Web3
 
+import limits
 import persist
 import signing as S
 from audit import audit_market
@@ -76,7 +77,6 @@ RESTRICTED = {m: {S.address_of(S.demo_trader_key(n)).lower() for n in MK[m].get(
 NODE_TOKEN = os.getenv("NODE_TOKEN", "")                # shared secret between the nodes; run.py --online creates it
 HTTP = httpx.Client(timeout=4.0, headers={"X-Node-Token": NODE_TOKEN})   # one pool for all calls between nodes                       # one keep-alive connection pool for all calls between nodes
 app = FastAPI(title=f"BlockExDSE edge node {NODE_ID}")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 @app.exception_handler(AuthError)
@@ -251,6 +251,20 @@ class GateMiddleware:
 
 
 app.add_middleware(GateMiddleware)
+
+
+def _signed_in(token: str):
+    u = AUTH.user_for(token)
+    return u["id"] if u else None
+
+
+# B-17: request limits are on for a public host (RATE_LIMIT=0 turns them off, RATE_LIMIT=1 turns them on locally).
+if os.getenv("RATE_LIMIT", "1" if os.getenv("ONLINE") == "1" else "0") == "1":
+    app.add_middleware(limits.RateLimit, identify=_signed_in, behind_proxy=os.getenv("ONLINE") == "1")
+# B-17: the app is served by this server, so no other web site needs access. List any that does in ALLOWED_ORIGINS.
+ORIGINS = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
+if ORIGINS:
+    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
 
 # ───────────────────────── market rules (shared by every node) ─────────────────────────
