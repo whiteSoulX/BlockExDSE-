@@ -384,6 +384,9 @@ def main():
     if a.online and len(os.getenv("KEY_SECRET", "")) < 32:
         die("Online mode needs KEY_SECRET: a random secret of at least 32 characters, set on the host.")
 
+    if a.block_time:
+        os.environ["BLOCK_TIME_MS"] = str(a.block_time)
+
     say("BlockExDSE launcher\n")
     npm, npx = check_tools()
 

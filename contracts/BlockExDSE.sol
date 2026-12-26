@@ -51,6 +51,9 @@ contract BlockExDSE {
     uint8 public quorumStd = 3;           // validator signatures needed for a routine order
     uint8 public quorumEsc = 4;           // signatures needed for an escalated (risky) order
     uint8 public validatorCount;
+    uint256 public riskWindow;            // seconds: a trader's recent order value counts towards the size part (0 = off)
+    struct Flow { uint64 period; uint96 cur; uint96 prev; }
+    mapping(address => Flow) private flows;              // order value in the current and the previous window
 
     mapping(address => bool) public kyc;
     mapping(address => bool) public edgeNode;            // accounts allowed to relay transactions
@@ -90,6 +93,7 @@ contract BlockExDSE {
     function setEdgeNode(address a, bool ok) external onlyAdmin { edgeNode[a] = ok; }
     function setCompliance(address a) external onlyAdmin { compliance = a; }
     function setRiskNotional(uint256 v) external onlyAdmin { riskNotional = v; }
+    function setRiskWindow(uint256 v) external onlyAdmin { riskWindow = v; }
     function setTicker(bytes32 ticker, uint256 ref, uint256 bandBps) external onlyAdmin {
         require(ref > 0 && bandBps < 10000, "bad ticker config");
         tickers[ticker] = TickerCfg(ref, bandBps);
@@ -175,9 +179,37 @@ contract BlockExDSE {
     ///   size part  = order value / riskNotional (a market order is valued at the reference price)
     ///   price part = distance from the reference price / half the allowed band (0 for a market order)
     function riskScore(bytes32 ticker, uint256 qty, uint256 price, uint8 otype) public view returns (uint256) {
+        return _score(ticker, qty, price, otype, 0);
+    }
+    /// The score used at order entry: the trader's recent order value is added to the size part, so that splitting
+    /// a large order into small ones does not keep it routine.
+    function traderRiskScore(address trader, bytes32 ticker, uint256 qty, uint256 price, uint8 otype) public view returns (uint256) {
+        return _score(ticker, qty, price, otype, recentValue(trader));
+    }
+    /// Order value of this window and the one before it (so a window boundary cannot be used to reset the total).
+    function recentValue(address trader) public view returns (uint256) {
+        if (riskWindow == 0) return 0;
+        Flow memory f = flows[trader];
+        uint256 p = block.timestamp / riskWindow;
+        if (f.period == p) return uint256(f.cur) + f.prev;
+        return f.period + 1 == p ? f.cur : 0;
+    }
+    function _addFlow(address trader, uint256 value) internal {
+        if (riskWindow == 0) return;
+        Flow storage f = flows[trader];
+        uint64 p = uint64(block.timestamp / riskWindow);
+        if (f.period != p) {
+            f.prev = f.period + 1 == p ? f.cur : 0;
+            f.cur = 0;
+            f.period = p;
+        }
+        uint256 sum = f.cur + value;
+        f.cur = sum > type(uint96).max ? type(uint96).max : uint96(sum);
+    }
+    function _score(bytes32 ticker, uint256 qty, uint256 price, uint8 otype, uint256 prior) internal view returns (uint256) {
         TickerCfg memory t = tickers[ticker];
         if (t.ref == 0 || riskNotional == 0) return 0;
-        uint256 nPart = qty * (otype == 1 ? t.ref : price) * 10000 / riskNotional;
+        uint256 nPart = (qty * (otype == 1 ? t.ref : price) + prior) * 10000 / riskNotional;
         if (nPart > 10000) nPart = 10000;
         uint256 dPart = 0;
         if (otype == 0 && t.bandBps > 0) {
@@ -241,7 +273,7 @@ contract BlockExDSE {
         TickerCfg memory t = tickers[o.ticker];
         require(t.ref > 0, "unknown ticker");
         require(o.price * 10000 >= t.ref * (10000 - t.bandBps) && o.price * 10000 <= t.ref * (10000 + t.bandBps), "price outside band");
-        tier = riskTier(o.ticker, o.qty, o.price, o.otype);
+        tier = traderRiskScore(o.trader, o.ticker, o.qty, o.price, o.otype) >= 5000 ? 1 : 0;
         if (tier == 1) require(votes >= quorumStd && votes + (comp ? 1 : 0) >= quorumEsc, "quorum not reached for escalated order");
         else require(votes >= quorumStd, "quorum not reached");
     }
@@ -261,6 +293,7 @@ contract BlockExDSE {
         id = ++orderCount;
         orders[id] = Order(o.trader, uint40(block.timestamp), o.otype, tier, votes, Side(o.side), Status.Open, o.ticker,
                            uint64(o.qty), uint64(o.qty), uint64(o.price), uint64(o.expiry), h);
+        _addFlow(o.trader, o.qty * (o.otype == 1 ? tickers[o.ticker].ref : o.price));
         emit OrderPlaced(id, o.trader, o.ticker, o.qty, o.price, o.side, o.otype, h);
     }
 

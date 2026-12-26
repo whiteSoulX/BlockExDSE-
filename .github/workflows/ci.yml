@@ -51,6 +51,9 @@ jobs:
           done
       - name: Expired orders are not matched
         run: .venv/bin/python scripts/expiry_test.py
+      - name: Split orders are escalated
+        run: .venv/bin/python scripts/split_test.py
+
       - name: Independent ledger audit
         run: .venv/bin/python scripts/audit_chain.py
 

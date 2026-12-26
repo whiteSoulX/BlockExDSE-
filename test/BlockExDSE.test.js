@@ -143,6 +143,20 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Split orders (B-05)", function () {
+    it("needs 4 approvals once a trader's recent orders add up to a risky value", async function () {
+      await contract.setRiskWindow(600n);
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 900n })).txPromise;      // 270,000: routine
+      const second = await placeSingle(buyer, [v1, v2, v3], { qty: 900n });         // 540,000 in total
+      await expect(second.txPromise).to.be.revertedWith("quorum not reached for escalated order");
+      await (await placeSingle(buyer, [v1, v2, v3, v4], { qty: 900n })).txPromise;
+
+      await ethers.provider.send("evm_increaseTime", [1200]);                       // two windows later
+      await ethers.provider.send("evm_mine", []);
+      await expect((await placeSingle(buyer, [v1, v2, v3], { qty: 900n })).txPromise).to.emit(contract, "OrderPlaced");
+    });
+  });
+
   describe("Consensus & security checks", function () {
     it("accepts a valid routine order with 3 of 4 validators and locks cash", async function () {
       const { txPromise } = await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: REF, side: 0 });

@@ -881,7 +881,8 @@ function expectPrice(tk, side) {
 function riskOf(tk, qty, price, otype) {    // the contract's integer rule (BlockExDSE.riskScore), repeated here only as a preview
   const cfg = MK(), x = cfg.tickers[tk], ref = x.ref, bps = x.band_bps, mkt = otype === "MARKET";
   const n = qty * (mkt ? ref : price);
-  const nPart = Math.min(Math.floor(n * 10000 / cfg.risk_notional), 10000);
+  const prior = ((S.portfolios || {})[S.market] || {}).recent_value || 0;     // the trader's recent order value
+  const nPart = Math.min(Math.floor((n + prior) * 10000 / cfg.risk_notional), 10000);
   let dPart = 0, dev = 0;
   if (!mkt && bps > 0) { dev = Math.floor(Math.abs(price - ref) * 10000 / ref); dPart = Math.min(Math.floor(dev * 20000 / bps), 10000); }
   const score = Math.floor((nPart + dPart) / 2);

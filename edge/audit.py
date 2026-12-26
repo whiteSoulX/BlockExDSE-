@@ -68,7 +68,8 @@ def audit_market(cl, trade_log=None) -> dict:
     tx_cache, ticker_cfg = {}, {}
     n_orders = sig_ok = att_ok = quorum_ok = escalated = with_reviewer = 0
     sigs_checked = 0
-    for _, _, name, a, txh in events:
+    window, flows, block_ts = cfg.get("risk_window", 0), {}, {}
+    for blk, _, name, a, txh in events:
         if name != "OrderPlaced":
             continue
         n_orders += 1
@@ -114,7 +115,17 @@ def audit_market(cl, trade_log=None) -> dict:
         if o[1] not in ticker_cfg:
             ticker_cfg[o[1]] = f.tickers(o[1]).call()
         ref, bps = ticker_cfg[o[1]]
-        tier = S.risk(ref, bps, risk_notional, o[2], o[3], "MARKET" if o[5] == 1 else "LIMIT")["tier"]
+        prior = 0
+        if window:                                   # rebuild the trader's recent order value, as the contract kept it
+            if blk not in block_ts:
+                block_ts[blk] = w3.eth.get_block(blk)["timestamp"]
+            p = block_ts[blk] // window
+            last, cur, prev = flows.get(o[0].lower(), (p, 0, 0))
+            if last != p:
+                cur, prev = 0, (cur if last + 1 == p else 0)
+            prior = cur + prev
+            flows[o[0].lower()] = (p, cur + o[2] * (ref if o[5] == 1 else o[3]), prev)
+        tier = S.risk(ref, bps, risk_notional, o[2], o[3], "MARKET" if o[5] == 1 else "LIMIT", prior)["tier"]
         escalated += tier
         with_reviewer += 1 if (comp and tier) else 0
         enough = len(distinct) >= std and (len(distinct) + (1 if comp else 0) >= esc if tier else True)

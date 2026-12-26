@@ -203,10 +203,25 @@ class ContractClient:
     def is_kyc(self, addr) -> bool:
         return bool(self.c.functions.kyc(Web3.to_checksum_address(addr)).call())
 
+    def set_risk_window(self, seconds):
+        return self._tx(self.c.functions.setRiskWindow(int(seconds)))
+
     # ---- reads ----
+    def recent_value(self, addr):
+        try:
+            return self.c.functions.recentValue(Web3.to_checksum_address(addr)).call()
+        except Exception:                        # a saved exchange with a contract deployed before B-05
+            return 0
+
+    def risk_window(self):
+        try:
+            return self.c.functions.riskWindow().call()
+        except Exception:
+            return 0
+
     def balance(self, addr, tickers):
         a, f = Web3.to_checksum_address(addr), self.c.functions
-        return {"cash": f.cash(a).call(), "locked_cash": f.lockedCash(a).call(),
+        return {"cash": f.cash(a).call(), "locked_cash": f.lockedCash(a).call(), "recent_value": self.recent_value(a),
                 "shares": {t: f.holdings(a, to_b32(t)).call() for t in tickers},
                 "locked_shares": {t: f.lockedShares(a, to_b32(t)).call() for t in tickers}}
 
@@ -219,4 +234,5 @@ class ContractClient:
     def config(self):
         f = self.c.functions
         return {"quorum_std": f.quorumStd().call(), "quorum_esc": f.quorumEsc().call(), "validators": f.getValidators().call(),
-                "compliance": f.compliance().call(), "risk_notional": f.riskNotional().call(), "domain": S.hx(self.domain)}
+                "compliance": f.compliance().call(), "risk_notional": f.riskNotional().call(), "domain": S.hx(self.domain),
+                "risk_window": self.risk_window()}

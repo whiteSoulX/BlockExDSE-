@@ -36,6 +36,7 @@ MARKETS = {
         "band": "slab", "tick_note": "Real tick is 0.10 BDT; the prototype uses whole taka",
         "fmt": {"div": 1, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 0},
         "risk_notional": 500_000, "max_qty": 10_000,     # max_qty: "fat finger" cap, checked only at the edge
+        "risk_window": 600,      # seconds: a trader's order value over this window counts towards the risk score
         "demo_cash": 5_000_000, "demo_shares": 500, "new_cash": 1_000_000, "new_shares": 100,
         # v2.1 practice wallet (simulated payments; amounts in BDT)
         "wallet": {"methods": ["bkash", "nagad", "rocket", "bank"], "min": 500, "max": 500_000},
@@ -64,6 +65,7 @@ MARKETS = {
         "band": 0.10, "tick_note": "Prices in pence (GBX). Simulated +/-10% guard stands in for price-monitoring auctions",
         "fmt": {"div": 100, "prefix": "£", "suffix": "", "price_suffix": "p", "dec": 2},
         "risk_notional": 20_000_000, "max_qty": 10_000,    # risk_notional in pence, i.e. 200,000 GBP
+        "risk_window": 600,
         "demo_cash": 50_000_000, "demo_shares": 500, "new_cash": 10_000_000, "new_shares": 100,
         # v2.1 practice wallet (simulated payments; amounts in pence)
         "wallet": {"methods": ["bank", "card"], "min": 1_000, "max": 500_000},
