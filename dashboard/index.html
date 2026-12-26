@@ -590,6 +590,7 @@ const L = {
     no_gateway: "Cannot reach the gateway on port 9001. Is the system running?", no_sign: "The signing module (vendor/sign.js) did not load, so orders cannot be signed.",
     // v2.1 market tools and demo-day features
     idx_name: "BlockExDSE demo index", idx_note: "Weighted average of the {n} demo stocks, base 1000. Simulated: this is not the DSEX.", live: "Live",
+    mkt_closed: "Closed", mkt_shut: "The market is closed. Orders are refused until it opens.", hours_on: "Orders are accepted only in market hours: {h}",
     mkt_open: "Open", status_note: "Demo market: open all day. Real DSE hours: {h}", pulse: "Market today", turnover: "Turnover", trades_n: "Trades",
     adv: "up", dec: "down", unch: "unchanged", heatmap: "Heatmap", heat_note: "Colour shows today's change. Bigger tiles carry more index weight.",
     movers: "Top movers", gainers: "Gainers", losers: "Losers", active_m: "Most active", no_movers: "Nothing yet today.",
@@ -713,6 +714,7 @@ const L = {
     contact_ok: "মোবাইল যাচাই হয়েছে।", submitted: "জমা হয়েছে। একজন ব্রোকার পর্যালোচনা করবেন।", copied: "কপি হয়েছে",
     no_gateway: "পোর্ট 9001-এ গেটওয়ে পাওয়া যাচ্ছে না। সিস্টেম চালু আছে কি?", no_sign: "সই করার মডিউল (vendor/sign.js) লোড হয়নি, তাই অর্ডারে সই করা যাবে না।",
     idx_name: "BlockExDSE ডেমো সূচক", idx_note: "{n}টি ডেমো শেয়ারের ভারযুক্ত গড়, ভিত্তি ১০০০। সিমুলেশন: এটি DSEX নয়।", live: "লাইভ",
+    mkt_closed: "বন্ধ", mkt_shut: "বাজার বন্ধ। খোলার আগে কোনো অর্ডার নেওয়া হবে না।", hours_on: "শুধু বাজারের সময়ে অর্ডার নেওয়া হয়: {h}",
     mkt_open: "খোলা", status_note: "ডেমো বাজার: সারাদিন খোলা। আসল DSE-এর সময়: {h}", pulse: "আজকের বাজার", turnover: "লেনদেনের মূল্য", trades_n: "লেনদেন সংখ্যা",
     adv: "বেড়েছে", dec: "কমেছে", unch: "অপরিবর্তিত", heatmap: "হিটম্যাপ", heat_note: "রং আজকের পরিবর্তন দেখায়। বড় ঘরের সূচকে ভার বেশি।",
     movers: "শীর্ষ পরিবর্তন", gainers: "দর বেড়েছে", losers: "দর কমেছে", active_m: "সর্বাধিক লেনদেন", no_movers: "আজ এখনও কিছু নেই।",
@@ -1442,6 +1444,7 @@ function syncTrade() {
   else if (have != null && S.side === "BUY" && (mkt ? q * x.hi : total) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
   else if (have != null && S.side === "SELL" && q > have) { warn = `<div class="warnbox">${t("no_shares")}</div>`; block = true; }
   if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t("mkt_note")}</div>`;
+  if (snap() && snap().open === false) { warn = `<div class="warnbox">${t("mkt_shut")}</div>`; block = true; }
   $("#warn").innerHTML = warn; if ($("#toW")) $("#toW").onclick = () => { goTab("wallet"); openDeposit(); };
   if (!$("#go").dataset.sending) busy($("#go"), block);
   const o = S.orders.find(z => z.id === S.cur) || null;
@@ -1780,12 +1783,12 @@ function idxCardHTML(m, board) {
   const br = [["a", sm.adv], ["u", sm.unch], ["d", sm.dec]].filter(x => x[1] > 0).map(([c, v]) => `<i class="${c}" style="flex:${v}"></i>`).join("");
   return `<div class="ih"><div style="min-width:0"><div class="sub" style="font-weight:700"><span class="ldot"></span>${t("live")} · ${esc(t("idx_name"))} · ${esc(m)}</div>
       <div class="iv">${num2(ix.value)}</div><div class="ic ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${num2(Math.abs(ix.chg))} (${absPct(ix.chg_pct)})</div></div>
-      <div class="ist">${esc(t("mkt_open"))}<b>● ${esc(t("live"))}</b><span>H ${num2(ix.high)}</span><br><span>L ${num2(ix.low)}</span></div></div>
+      <div class="ist">${esc(t(ov.status.open ? "mkt_open" : "mkt_closed"))}<b>● ${esc(t("live"))}</b><span>H ${num2(ix.high)}</span><br><span>L ${num2(ix.low)}</span></div></div>
     <div class="ichart">${lineChart(vals, { base: 1000, grid: board ? "rgba(255,255,255,.35)" : "#8FAADC", color: board ? (up ? "#7BE0A5" : "#FF9C8F") : null, op: board ? 0.3 : 0.24 })}</div>
     <div class="sum3"><div><small>${t("turnover")}</small><b>${cash$(m, sm.turnover)}</b></div><div><small>${t("volume")}</small><b>${num(sm.volume)}</b></div><div><small>${t("trades_n")}</small><b>${num(sm.trades)}</b></div></div>
     <div class="breadth">${br}</div>
     <div class="foot"><span class="up">▲ ${num(sm.adv)} ${t("adv")}</span><span>• ${num(sm.unch)} ${t("unch")}</span><span class="dn">▼ ${num(sm.dec)} ${t("dec")}</span></div>
-    ${board ? "" : `<div class="sub" style="margin-top:8px">${tf("idx_note", { n: num(n) })} ${tf("status_note", { h: esc(ov.status.hours) })}</div>`}`;
+    ${board ? "" : `<div class="sub" style="margin-top:8px">${tf("idx_note", { n: num(n) })} ${tf(ov.status.enforced ? "hours_on" : "status_note", { h: esc(ov.status.hours) })}</div>`}`;
 }
 
 /* ───────── heatmap: one tile per stock, grouped by sector, coloured by today's change ───────── */

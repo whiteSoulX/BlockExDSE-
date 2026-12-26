@@ -523,6 +523,7 @@ function syncTrade() {
   else if (have != null && S.side === "BUY" && (mkt ? q * x.hi : total) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
   else if (have != null && S.side === "SELL" && q > have) { warn = `<div class="warnbox">${t("no_shares")}</div>`; block = true; }
   if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t("mkt_note")}</div>`;
+  if (snap() && snap().open === false) { warn = `<div class="warnbox">${t("mkt_shut")}</div>`; block = true; }
   $("#warn").innerHTML = warn; if ($("#toW")) $("#toW").onclick = () => { goTab("wallet"); openDeposit(); };
   if (!$("#go").dataset.sending) busy($("#go"), block);
   const o = S.orders.find(z => z.id === S.cur) || null;

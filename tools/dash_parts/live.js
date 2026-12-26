@@ -74,12 +74,12 @@ function idxCardHTML(m, board) {
   const br = [["a", sm.adv], ["u", sm.unch], ["d", sm.dec]].filter(x => x[1] > 0).map(([c, v]) => `<i class="${c}" style="flex:${v}"></i>`).join("");
   return `<div class="ih"><div style="min-width:0"><div class="sub" style="font-weight:700"><span class="ldot"></span>${t("live")} · ${esc(t("idx_name"))} · ${esc(m)}</div>
       <div class="iv">${num2(ix.value)}</div><div class="ic ${up ? "up" : "dn"}">${up ? "▲" : "▼"} ${num2(Math.abs(ix.chg))} (${absPct(ix.chg_pct)})</div></div>
-      <div class="ist">${esc(t("mkt_open"))}<b>● ${esc(t("live"))}</b><span>H ${num2(ix.high)}</span><br><span>L ${num2(ix.low)}</span></div></div>
+      <div class="ist">${esc(t(ov.status.open ? "mkt_open" : "mkt_closed"))}<b>● ${esc(t("live"))}</b><span>H ${num2(ix.high)}</span><br><span>L ${num2(ix.low)}</span></div></div>
     <div class="ichart">${lineChart(vals, { base: 1000, grid: board ? "rgba(255,255,255,.35)" : "#8FAADC", color: board ? (up ? "#7BE0A5" : "#FF9C8F") : null, op: board ? 0.3 : 0.24 })}</div>
     <div class="sum3"><div><small>${t("turnover")}</small><b>${cash$(m, sm.turnover)}</b></div><div><small>${t("volume")}</small><b>${num(sm.volume)}</b></div><div><small>${t("trades_n")}</small><b>${num(sm.trades)}</b></div></div>
     <div class="breadth">${br}</div>
     <div class="foot"><span class="up">▲ ${num(sm.adv)} ${t("adv")}</span><span>• ${num(sm.unch)} ${t("unch")}</span><span class="dn">▼ ${num(sm.dec)} ${t("dec")}</span></div>
-    ${board ? "" : `<div class="sub" style="margin-top:8px">${tf("idx_note", { n: num(n) })} ${tf("status_note", { h: esc(ov.status.hours) })}</div>`}`;
+    ${board ? "" : `<div class="sub" style="margin-top:8px">${tf("idx_note", { n: num(n) })} ${tf(ov.status.enforced ? "hours_on" : "status_note", { h: esc(ov.status.hours) })}</div>`}`;
 }
 
 /* ───────── heatmap: one tile per stock, grouped by sector, coloured by today's change ───────── */
