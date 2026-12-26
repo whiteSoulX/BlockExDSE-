@@ -33,6 +33,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from web3 import Web3
 
+import hours
 import limits
 import persist
 import signing as S
@@ -352,6 +353,9 @@ def validate(o: dict):
         return False, "the account is on the restricted list"
     if CLIENTS[m].is_frozen(trader):                 # read from the contract every time, so a freeze acts at once
         return False, "the account is frozen"
+    is_open, why = hours.check(m)                   # B-14a: each validator reads its own clock
+    if not is_open:
+        return False, why
     if expiry < time.time():
         return False, "the order has expired"
     ref, bps = ref_of(m, o["ticker"]), bps_of(m, o["ticker"])
@@ -794,7 +798,7 @@ def snapshot(m):
                       "chg": round((last - ref) / ref * 100, 2), "high": s["high"], "low": s["low"], "volume": s["volume"],
                       "trades": s["trades"], "band": bps_of(m, t) / 100,
                       "bids": depth(m, t, "BUY"), "asks": depth(m, t, "SELL")}
-    return {"market": m, "v": VERSION["n"], "tickers": tickers, "tape": list(TAPE[m])[:25], "sim": SIM[m]}
+    return {"market": m, "v": VERSION["n"], "tickers": tickers, "tape": list(TAPE[m])[:25], "sim": SIM[m], "open": hours.check(m)[0]}
 
 
 def best_opposite(m, ticker, side):
@@ -1248,6 +1252,8 @@ def review_decide(oid: str, d: ReviewIn, staff=Depends(staff_user)):
                 STORE.save(rec)
                 bump()
                 return {"id": oid, "status": "held", "waiting_for": waiting[0]}
+        if d.approve and not hours.check(rec["market"])[0]:       # the order stays held until the market opens
+            raise HTTPException(409, hours.check(rec["market"])[1] + ". Approve it when the market is open.")
         HELD.pop(oid, None)
         by = " and ".join(approvals.values()) if d.approve and two else staff["name"]
         rec["review"] = {"by": by, "approved": d.approve, "at": now_ms(), "reason": (d.reason or "")[:200]}
@@ -1561,7 +1567,8 @@ def overview(market: str):
                        "active": sorted([r for r in rows if r["turnover"]], key=lambda r: -r["turnover"])[:5]},
             "rows": rows,
             "notices": [n for n in list(NOTICES) if n.get("market") == m][:25],
-            "status": {"open": True, "note": "Demo market: open at all times", "hours": MK[m]["hours"]}}
+            "status": {"open": hours.check(m)[0], "enforced": hours.ENFORCED,
+                       "note": hours.check(m)[1] or ("Open" if hours.ENFORCED else "Demo market: open at all times"), "hours": MK[m]["hours"]}}
 
 
 LB = {"at": 0.0, "data": None, "lock": threading.Lock()}
@@ -1708,7 +1715,7 @@ def sim_loop():
     while True:
         time.sleep(SIM_EVERY)
         try:
-            active = [m for m, on in SIM.items() if on]
+            active = [m for m, on in SIM.items() if on and hours.check(m)[0]]      # the bots rest when it is closed
             if not active or PIPE_LOCK.locked():
                 continue
             m = random.choice(active)
