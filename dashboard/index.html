@@ -2098,7 +2098,15 @@ function refreshReview() {
 function refreshAccounts() {
   if (!$("#acc")) return; const tk = Object.keys(MK().tickers);
   const lk = (a, b) => fmt(a) + (b ? ` <span class="sub">(${fmt(b)})</span>` : "");
-  $("#acc").innerHTML = `<table><tr><th>Name</th><th>Cash</th>${tk.map(t => `<th>${esc(t)}</th>`).join("")}</tr>${S.accounts.map(b => `<tr><td>${esc(b.name)}</td><td>${money(S.market, b.cash)}${b.locked_cash ? ` <span class="sub">(${money(S.market, b.locked_cash)})</span>` : ""}</td>${tk.map(t => `<td>${lk(b.shares[t], b.locked_shares[t])}</td>`).join("")}</tr>`).join("")}</table>`;
+  $("#acc").innerHTML = `<table><tr><th>Name</th><th>Cash</th>${tk.map(t => `<th>${esc(t)}</th>`).join("")}<th>Account</th></tr>${S.accounts.map(b => `<tr><td>${esc(b.name)}${b.frozen ? ` <span class="tag">frozen</span>` : ""}</td><td>${money(S.market, b.cash)}${b.locked_cash ? ` <span class="sub">(${money(S.market, b.locked_cash)})</span>` : ""}</td>${tk.map(t => `<td>${lk(b.shares[t], b.locked_shares[t])}</td>`).join("")}<td>${b.role === "trader" ? `<button class="btn ${b.frozen ? "ok" : "bad"} sm" data-addr="${esc(b.address)}" data-on="${!b.frozen}">${b.frozen ? "Unfreeze" : "Freeze"}</button>` : ""}</td></tr>`).join("")}</table>`;
+  $("#acc").querySelectorAll("button").forEach(x => x.onclick = async () => {
+    busy(x, true);
+    try {
+      const r = await api("/api/admin/freeze", { method: "POST", body: { address: x.dataset.addr, frozen: x.dataset.on === "true" } });
+      toast(r.name + (r.frozen ? " is frozen" : " can trade again"));
+      S.accounts = await api("/api/balances?market=" + S.market); refreshAccounts();
+    } catch (e) { toast(e.message); busy(x, false); }
+  });
 }
 
 /* ───────── proof: audit, attack tests, tamper demonstration, quick benchmark ───────── */

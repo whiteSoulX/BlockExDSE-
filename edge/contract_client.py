@@ -214,6 +214,15 @@ class ContractClient:
     def is_kyc(self, addr) -> bool:
         return bool(self.c.functions.kyc(Web3.to_checksum_address(addr)).call())
 
+    def set_frozen(self, addr, frozen):
+        return self._tx(self.c.functions.setFrozen(Web3.to_checksum_address(addr), bool(frozen)))
+
+    def is_frozen(self, addr) -> bool:
+        try:
+            return bool(self.c.functions.frozen(Web3.to_checksum_address(addr)).call())
+        except Exception:                        # a saved exchange with a contract deployed before B-15
+            return False
+
     def set_risk_window(self, seconds):
         return self._tx(self.c.functions.setRiskWindow(int(seconds)))
 

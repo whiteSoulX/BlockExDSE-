@@ -57,6 +57,7 @@ contract BlockExDSE {
     mapping(address => Flow) private flows;              // order value in the current and the previous window
 
     mapping(address => bool) public kyc;
+    mapping(address => bool) public frozen;              // B-15: stopped by staff: no new orders, trades or withdrawals
     mapping(address => bool) public edgeNode;            // accounts allowed to relay transactions
     mapping(address => uint8) public validatorIndex;     // 1..N for whitelisted edge validators, 0 = not a validator
     address[] private validatorList;
@@ -70,6 +71,7 @@ contract BlockExDSE {
     mapping(uint256 => Trade) private trades;
 
     event TraderRegistered(address indexed trader, uint256 cash);
+    event AccountFrozen(address indexed trader, bool isFrozen);
     event SharesCredited(address indexed trader, bytes32 ticker, uint256 qty);
     event OrderPlaced(uint256 indexed id, address indexed trader, bytes32 ticker, uint256 qty, uint256 price, uint8 side, uint8 otype, bytes32 orderHash);
     event OrderAttested(uint256 indexed id, uint8 tier, uint8 votes, bool compliance, uint256 signerBitmap);
@@ -127,6 +129,11 @@ contract BlockExDSE {
         cash[t] += startCash;
         emit TraderRegistered(t, startCash);
     }
+    function setFrozen(address t, bool isFrozen) external onlyAdmin {
+        require(kyc[t], "no kyc");
+        frozen[t] = isFrozen;
+        emit AccountFrozen(t, isFrozen);
+    }
     function creditShares(address t, bytes32 ticker, uint256 qty) external onlyAdmin {
         require(kyc[t], "no kyc");
         holdings[t][ticker] += qty;
@@ -147,6 +154,7 @@ contract BlockExDSE {
     }
     function withdrawCash(address t, uint256 amount, uint256 nonce, uint256 expiry, bytes calldata sig) external onlyEdge {
         require(kyc[t], "no kyc");
+        require(!frozen[t], "account frozen");
         require(amount > 0, "bad amount");
         require(block.timestamp <= expiry, "withdrawal expired");
         require(!usedNonce[t][nonce], "nonce already used");
@@ -278,6 +286,7 @@ contract BlockExDSE {
 
     function _check(OrderIn calldata o, bytes32 h, bytes calldata sig, uint8 votes, bool comp) internal view returns (uint8 tier) {
         require(kyc[o.trader], "trader not KYC verified");
+        require(!frozen[o.trader], "account frozen");
         require(o.qty > 0 && o.price > 0, "bad qty/price");
         require(o.qty < 2**64 && o.price < 2**64 && o.expiry < 2**64, "number too large");
         require(o.side <= 1 && o.otype <= 1, "bad side/type");
@@ -321,6 +330,7 @@ contract BlockExDSE {
         require(b.remaining > 0 && s.remaining > 0, "nothing left to match");
         require(b.price >= s.price, "prices do not cross");
         require(b.trader != s.trader, "self trade");
+        require(!frozen[b.trader] && !frozen[s.trader], "account frozen");
         require(block.timestamp <= b.expiry && block.timestamp <= s.expiry, "order expired");
         qty = b.remaining < s.remaining ? b.remaining : s.remaining;
         price = buyId < sellId ? b.price : s.price;         // the resting (earlier) order sets the price
