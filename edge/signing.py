@@ -138,11 +138,11 @@ def protective_price(ref: int, band_bps: int, side: str) -> int:
     return hi if side == "BUY" else lo
 
 
-def risk(ref: int, band_bps: int, risk_notional: int, qty: int, price: int, otype: str) -> dict:
-    """Risk score in basis points. >= 5000 means ESCALATED. Identical to BlockExDSE.riskScore()."""
+def risk(ref: int, band_bps: int, risk_notional: int, qty: int, price: int, otype: str, prior: int = 0) -> dict:
+    """Risk score in basis points. >= 5000 means ESCALATED. Identical to BlockExDSE.traderRiskScore()."""
     market_order = otype == "MARKET"
     notional = int(qty) * (ref if market_order else int(price))
-    n_part = min(notional * 10000 // risk_notional, 10000) if risk_notional else 0
+    n_part = min((notional + int(prior)) * 10000 // risk_notional, 10000) if risk_notional else 0
     d_part, dev_bps = 0, 0
     if not market_order and band_bps > 0:
         dev_bps = abs(int(price) - ref) * 10000 // ref

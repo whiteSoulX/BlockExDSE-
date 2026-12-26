@@ -274,7 +274,8 @@ def protective_price(m, t, side):
 def risk_of(o: dict) -> dict:
     """The same integer rule that the contract applies (BlockExDSE.riskScore)."""
     m, t = o["market"], o["ticker"]
-    return S.risk(ref_of(m, t), bps_of(m, t), MK[m]["risk_notional"], int(o["qty"]), int(o["price"]), o["otype"])
+    return S.risk(ref_of(m, t), bps_of(m, t), MK[m]["risk_notional"], int(o["qty"]), int(o["price"]), o["otype"],
+                  CLIENTS[m].recent_value(o["trader"]))
 
 
 def sign_d(dig: bytes) -> bytes:
