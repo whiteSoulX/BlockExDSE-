@@ -303,6 +303,27 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Frozen accounts", function () {
+    it("only the admin can freeze, and a frozen account cannot order, trade or withdraw", async function () {
+      await expect(contract.connect(outsider).setFrozen(buyer.address, true)).to.be.revertedWith("not admin");
+      await contract.creditShares(seller.address, GP, 50n);
+      await (await placeSingle(seller, [v1, v2, v3], { qty: 5n, price: 300n, side: 1 })).txPromise;
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 5n, price: 300n, side: 0 })).txPromise;
+      await expect(contract.setFrozen(buyer.address, true)).to.emit(contract, "AccountFrozen").withArgs(buyer.address, true);
+
+      await expect((await placeSingle(buyer, [v1, v2, v3], { qty: 1n, price: 300n, side: 0 })).txPromise)
+        .to.be.revertedWith("account frozen");
+      await expect(contract.matchOrders(2n, 1n)).to.be.revertedWith("account frozen");
+      const req = { trader: buyer.address, amount: 10n, nonce: nextNonce(), expiry: await futureExpiry() };
+      const sig = await buyer.signTypedData(domain, WITHDRAW_TYPES, req);
+      await expect(contract.withdrawCash(req.trader, req.amount, req.nonce, req.expiry, sig))
+        .to.be.revertedWith("account frozen");
+
+      await contract.setFrozen(buyer.address, false);
+      await expect(contract.matchOrders(2n, 1n)).to.emit(contract, "TradeSettled");
+    });
+  });
+
   describe("Wallet (deposit and signed withdrawal)", function () {
     it("deposits cash and allows signed withdrawal only from free cash", async function () {
       await expect(contract.depositCash(buyer.address, 50_000n))

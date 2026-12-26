@@ -21,7 +21,7 @@ from eth_utils import keccak
 import signing as S
 
 EVENTS = ("TraderRegistered", "SharesCredited", "OrderPlaced", "OrderAttested", "TradeSettled", "HashAnchored", "OrderCancelled",
-          "CashDeposited", "CashWithdrawn")            # the last two: v2.1 wallet
+          "CashDeposited", "CashWithdrawn", "AccountFrozen")            # wallet: v2.1; freeze: B-15
 ORDER_TYPES = ["bytes32", "address", "bytes32", "uint256", "uint256", "uint8", "uint8", "uint256", "uint256"]
 
 
@@ -144,8 +144,15 @@ def audit_market(cl, trade_log=None) -> dict:
     # ── 3: replay the order book and check price-time priority of every trade ──
     book, n_trades, prio_ok, price_ok = {}, 0, 0, 0
     anchors, trade_ids = {}, []
+    frozen, freezes, frozen_bad = set(), 0, 0
     for _, _, name, a, _ in events:
-        if name == "OrderPlaced":
+        if name == "AccountFrozen":
+            freezes += 1
+            (frozen.add if a["isFrozen"] else frozen.discard)(a["trader"].lower())
+        elif name == "OrderPlaced":
+            if a["trader"].lower() in frozen:
+                frozen_bad += 1
+                bad(f"order {a['id']}: placed while the account was frozen")
             book[a["id"]] = {"trader": a["trader"].lower(), "ticker": a["ticker"], "side": a["side"], "price": a["price"], "rem": a["qty"]}
         elif name == "OrderCancelled":
             if a["id"] in book:
@@ -159,6 +166,9 @@ def audit_market(cl, trade_log=None) -> dict:
             if not b or not s:
                 bad(f"trade {a['id']}: refers to an unknown order")
                 continue
+            if b["trader"] in frozen or s["trader"] in frozen:
+                frozen_bad += 1
+                bad(f"trade {a['id']}: made while an account in it was frozen")
             rest_id, agg_id = min(a["buyId"], a["sellId"]), max(a["buyId"], a["sellId"])
             rest, agg = book[rest_id], book[agg_id]
             if a["price"] == rest["price"] and a["qty"] == min(b["rem"], s["rem"]):
@@ -171,6 +181,8 @@ def audit_market(cl, trade_log=None) -> dict:
                     continue
                 if x["trader"] == agg["trader"]:
                     continue                             # an investor is never matched against their own order
+                if x["trader"] in frozen:
+                    continue                             # a frozen account's order had to wait
                 crosses = x["price"] <= agg["price"] if rest["side"] == 1 else x["price"] >= agg["price"]
                 ahead = (x["price"] < rest["price"] if rest["side"] == 1 else x["price"] > rest["price"]) or (x["price"] == rest["price"] and oid < rest_id)
                 if crosses and ahead:
@@ -180,6 +192,8 @@ def audit_market(cl, trade_log=None) -> dict:
             prio_ok += 0 if better else 1
             b["rem"] -= a["qty"]
             s["rem"] -= a["qty"]
+    if freezes:
+        add("Frozen accounts placed no orders and made no trades", not frozen_bad, f"{freezes} freeze or unfreeze events checked")
     add("Every trade respected price-time priority", prio_ok == n_trades, f"{prio_ok} of {n_trades} trades")
     add("Every trade used the resting order's price and the right quantity", price_ok == n_trades, f"{price_ok} of {n_trades} trades")
 

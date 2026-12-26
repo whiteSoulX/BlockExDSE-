@@ -54,6 +54,12 @@ jobs:
       - name: Split orders are escalated
         run: .venv/bin/python scripts/split_test.py
 
+      - name: Request limits
+        run: .venv/bin/python scripts/limits_test.py
+
+      - name: Frozen accounts cannot trade
+        run: .venv/bin/python scripts/freeze_test.py
+
       - name: Independent ledger audit
         run: .venv/bin/python scripts/audit_chain.py
 

@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from web3 import Web3
 
+import limits
 import persist
 import signing as S
 from audit import audit_market
@@ -76,7 +77,6 @@ RESTRICTED = {m: {S.address_of(S.demo_trader_key(n)).lower() for n in MK[m].get(
 NODE_TOKEN = os.getenv("NODE_TOKEN", "")                # shared secret between the nodes; run.py --online creates it
 HTTP = httpx.Client(timeout=4.0, headers={"X-Node-Token": NODE_TOKEN})   # one pool for all calls between nodes                       # one keep-alive connection pool for all calls between nodes
 app = FastAPI(title=f"BlockExDSE edge node {NODE_ID}")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 @app.exception_handler(AuthError)
@@ -253,6 +253,20 @@ class GateMiddleware:
 app.add_middleware(GateMiddleware)
 
 
+def _signed_in(token: str):
+    u = AUTH.user_for(token)
+    return u["id"] if u else None
+
+
+# B-17: request limits are on for a public host (RATE_LIMIT=0 turns them off, RATE_LIMIT=1 turns them on locally).
+if os.getenv("RATE_LIMIT", "1" if os.getenv("ONLINE") == "1" else "0") == "1":
+    app.add_middleware(limits.RateLimit, identify=_signed_in, behind_proxy=os.getenv("ONLINE") == "1")
+# B-17: the app is served by this server, so no other web site needs access. List any that does in ALLOWED_ORIGINS.
+ORIGINS = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.strip()]
+if ORIGINS:
+    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["*"])
+
+
 # ───────────────────────── market rules (shared by every node) ─────────────────────────
 def ref_of(m, t):
     return MK[m]["tickers"][t]["ref"]
@@ -335,6 +349,8 @@ def validate(o: dict):
         return False, f"participant not KYC-registered on the {m} contract"
     if trader.lower() in RESTRICTED[m]:
         return False, "the account is on the restricted list"
+    if CLIENTS[m].is_frozen(trader):                 # read from the contract every time, so a freeze acts at once
+        return False, "the account is frozen"
     if expiry < time.time():
         return False, "the order has expired"
     ref, bps = ref_of(m, o["ticker"]), bps_of(m, o["ticker"])
@@ -503,6 +519,11 @@ class KycIn(BaseModel):
     wallet: str | None = None            # address of the signing key that the investor's browser created
 
 
+class FreezeIn(BaseModel):
+    address: str
+    frozen: bool
+
+
 class DecisionIn(BaseModel):
     user_id: str
     approve: bool
@@ -576,6 +597,26 @@ def me(u=Depends(current_user)):
 @app.get("/api/admin/requests")
 def admin_requests(_=Depends(staff_user)):
     return {"pending": AUTH.pending(), "decided": AUTH.decided()[-10:]}
+
+
+@app.post("/api/admin/freeze")
+def admin_freeze(b: FreezeIn, staff=Depends(staff_user)):
+    """A broker or the admin freezes or unfreezes an investor. The contract holds the flag, so every node sees it."""
+    _leader_only()
+    u = next((x for x in AUTH.wallet_users() if x["role"] == "trader" and x["wallet"].lower() == b.address.lower()), None)
+    if not u:
+        raise HTTPException(404, "Unknown investor account.")
+    with PIPE_LOCK:                                  # no order is half way through while the flag changes
+        for m, cfg in MK.items():
+            cl = CLIENTS[m]
+            if cfg.get("hidden") or not cl.is_kyc(u["wallet"]) or cl.is_frozen(u["wallet"]) == b.frozen:
+                continue
+            try:
+                cl.set_frozen(u["wallet"], b.frozen)
+            except Exception as e:
+                raise HTTPException(409, f"The contract could not change this account ({e}). A saved exchange needs a reset first.")
+    bump()
+    return {"name": u["name"], "frozen": b.frozen}
 
 
 @app.post("/api/admin/decision")
@@ -814,6 +855,8 @@ def try_match(rec):
     for o in cands:
         if mine["remaining"] <= 0:
             break
+        if cl.is_frozen(o["trader"]):                # a frozen account's resting order waits; it is not matched
+            continue
         buy, sell = (mine, o) if me_side == "BUY" else (o, mine)
         t0 = time.perf_counter()
         try:
@@ -1193,7 +1236,8 @@ def balances(market: str = "DSE", _=Depends(staff_user)):
     _leader_only()
     if market not in MK:
         raise HTTPException(404, "Unknown market.")
-    return [{"name": x["name"], "role": x["role"], "address": x["wallet"], **CLIENTS[market].balance(x["wallet"], list(MK[market]["tickers"]))}
+    return [{"name": x["name"], "role": x["role"], "address": x["wallet"], "frozen": CLIENTS[market].is_frozen(x["wallet"]),
+             **CLIENTS[market].balance(x["wallet"], list(MK[market]["tickers"]))}
             for x in AUTH.wallet_users()]
 
 
