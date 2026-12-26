@@ -93,13 +93,37 @@ async function formSignIn() {
   $("#gform").innerHTML = `<label>${t("email")}</label><input id="em" type="email" autocomplete="username" placeholder="you@example.com">
     <label>${t("password")}</label><input id="pw" type="password" autocomplete="current-password">
     <div id="err" class="err"></div><button class="btn" id="go">${t("signin")}</button>
+    <a href="#" id="fgt" class="sub" style="display:inline-block;margin-top:10px">${t("forgot")}</a>
     <div class="sub" style="margin-top:14px;font-weight:600">${t("demo_accts")}</div><div class="dchips" id="chips"></div>`;
   $("#go").onclick = () => doLogin($("#em").value, $("#pw").value, $("#go"));
+  $("#fgt").onclick = e => { e.preventDefault(); formReset($("#em").value); };
   $("#pw").onkeydown = e => { if (e.key === "Enter") $("#go").click(); };
   try { S.demo = await api("/api/demo-accounts"); } catch (e) {}
   if (!$("#chips")) return;
   $("#chips").innerHTML = S.demo.map((d, i) => `<button class="chip" data-i="${i}">${esc(d.label)} · ${esc(d.role)}</button>`).join("");
   $$("#chips .chip").forEach(c => c.onclick = () => { const d = S.demo[+c.dataset.i]; doLogin(d.email, d.password, null); });
+}
+function formReset(email) {
+  $("#gform").innerHTML = `<div class="demo-note">${t("reset_note")}</div>
+    <label>${t("email")}</label><input id="em" type="email" autocomplete="username">
+    <label>${t("reset_key")}</label><input id="rk" type="password" class="mono" autocomplete="off" spellcheck="false" placeholder="0x…">
+    <label>${t("new_pw")}</label><input id="pw" type="password" autocomplete="new-password">
+    <div id="err" class="err"></div><button class="btn" id="go">${t("reset_go")}</button>
+    <a href="#" id="bk" class="sub" style="display:inline-block;margin-top:10px">${t("back_signin")}</a>`;
+  $("#em").value = email || "";
+  $("#bk").onclick = e => { e.preventDefault(); formSignIn(); };
+  $("#go").onclick = async () => {
+    busy($("#go"), true);
+    try {
+      const em = $("#em").value.trim().toLowerCase(), typed = $("#rk").value.trim(), key = typed || keyStore.get(em);
+      if (!key || !BXSign.validKey(key)) throw new Error(t("reset_nokey"));
+      const { nonce } = await api("/api/auth/reset/start", { method: "POST", body: { email: em } });
+      const signature = BXSign.sign(key, await resetDigest(em, nonce));                  // the key stays on this device
+      await api("/api/auth/reset/finish", { method: "POST", body: { email: em, nonce, signature, password: $("#pw").value } });
+      keyStore.set(em, key.startsWith("0x") ? key : "0x" + key);
+      formSignIn(); toast(t("reset_ok"));
+    } catch (e) { const el = $("#err"); if (el) el.textContent = e.message; if ($("#go")) busy($("#go"), false); }
+  };
 }
 function keepDemoKey(r) { if (r.demo_key) sessionStorage.setItem("bx_demo_key", r.demo_key); else sessionStorage.removeItem("bx_demo_key"); }
 async function doLogin(email, password, btn) {
@@ -700,10 +724,30 @@ function renderKeyCard() {
   if (S.key) {
     el.innerHTML = `<div class="sub" style="font-size:13.5px;color:var(--ink)">${t("key_have")}</div>
       <div class="${S.keyDemo ? "demo-note" : "infobox"}" style="margin-top:8px">${S.keyDemo ? t("key_demo") : t("key_backup")}</div>
-      <button class="btn ghost sm" id="kShow">${t("backup")}</button><div class="keybox mono" id="kOut"></div>`;
+      <button class="btn ghost sm" id="kShow">${t("backup")}</button><div class="keybox mono" id="kOut"></div>
+      ${S.keyDemo ? "" : `<div class="sub" style="margin-top:12px">${t("bk_note")}</div><input id="bkPass" type="password" autocomplete="new-password" placeholder="${t("bk_pass")}"><button class="btn sm" id="bkSave" style="margin-top:8px">${t("bk_save")}</button>`}`;
+    if ($("#bkSave")) $("#bkSave").onclick = async () => {
+      const b = $("#bkSave"), pass = $("#bkPass").value;
+      if (pass.length < 10) return toast(t("bk_short"));
+      busy(b, true);
+      try { await api("/api/key-backup", { method: "POST", body: await sealKey(S.key, pass) }); $("#bkPass").value = ""; toast(t("bk_saved")); }
+      catch (e) { toast(e.message); }
+      busy(b, false);
+    };
     $("#kShow").onclick = () => { const o = $("#kOut"); o.textContent = o.textContent ? "" : S.key; $("#kShow").textContent = o.textContent ? t("hidekey") : t("backup"); };
   } else {
-    el.innerHTML = `<div class="warnbox soft">${t("key_missing")}</div><input id="kIn" class="mono" autocomplete="off" spellcheck="false" placeholder="0x…"><button class="btn sm" id="kImp" style="margin-top:8px">${t("import")}</button>`;
+    el.innerHTML = `<div class="warnbox soft">${t("key_missing")}</div><input id="kIn" class="mono" autocomplete="off" spellcheck="false" placeholder="0x…"><button class="btn sm" id="kImp" style="margin-top:8px">${t("import")}</button>
+      <input id="bkPass" type="password" autocomplete="off" placeholder="${t("bk_pass")}" style="margin-top:12px"><button class="btn ghost sm" id="bkGet" style="margin-top:8px">${t("bk_restore")}</button>`;
+    $("#bkGet").onclick = async () => {
+      const b = $("#bkGet"); busy(b, true);
+      try {
+        const { backup } = await api("/api/key-backup");
+        if (!backup) throw new Error(t("bk_none"));
+        const k = await openKey(backup, $("#bkPass").value);
+        if (!BXSign.validKey(k) || BXSign.addressOf(k).toLowerCase() !== String(u.wallet).toLowerCase()) throw new Error("This key belongs to another address.");
+        keyStore.set(u.email, k); S.tmpKey = k; loadKey(); toast("Key imported on this device."); renderInv();
+      } catch (e) { toast(e.message); busy(b, false); }
+    };
     $("#kImp").onclick = () => {
       const k = $("#kIn").value.trim();
       if (!BXSign.validKey(k)) return toast("That is not a valid key.");
