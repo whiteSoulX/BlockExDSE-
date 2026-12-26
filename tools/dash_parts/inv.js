@@ -593,8 +593,10 @@ function refreshIOrders() {
       <div class="plain">${esc(plainOf(o))}</div>
       <details><summary>${t("details")}</summary><div class="dl">${o.votes ? `<div>${t("validators")}: ${num(o.votes.agree)}/${num(o.votes.required ?? 0)}${o.votes.compliance ? " + reviewer" : ""}</div>${vchips(o)}` : ""}
         ${o.place_tx ? `<div>${t("tx")}: ${H(o.place_tx)}</div>` : ""}${(o.trades || []).map(x => `<div>${t("receipt")} #${x.trade_id}: ${num(x.qty)} @ ${price$(o.market, x.price)} · ${H(x.tx)} · ${t("anchored")} ${H("0x" + x.record_hash)}</div>`).join("")}</div></details>
-      ${canCx ? `<button class="btn ghost sm cx" data-id="${esc(o.id)}" style="margin-top:8px">${t("cancel")}</button>` : ""}</div>`;
+      ${canCx ? `<button class="btn ghost sm cx" data-id="${esc(o.id)}" style="margin-top:8px">${t("cancel")}</button>` : ""}
+      ${canCx && o.otype === "LIMIT" ? `<button class="btn ghost sm chg" data-id="${esc(o.id)}" style="margin-top:8px">${t("change")}</button>` : ""}</div>`;
   }).join("") || `<div class="card"><div class="empty">${t("no_orders")}</div></div>`;
+  $$("#olist2 .chg").forEach(b => b.onclick = () => changeSheet(b.dataset.id));
   $$("#olist2 .cx").forEach(b => b.onclick = async () => { busy(b, true); try { await cancelOrder(b.dataset.id); toast(t("cancel_ok")); } catch (e) { toast(e.message); busy(b, false); } });
 }
 
@@ -709,6 +711,28 @@ function renderKeyCard() {
       keyStore.set(u.email, k.startsWith("0x") ? k : "0x" + k); S.tmpKey = k; loadKey(); toast("Key imported on this device."); renderInv();
     };
   }
+}
+function changeSheet(id) {
+  const o = S.orders.find(x => x.id === id); if (!o) return;
+  openSheet(`<div class="sec"><b>${t("change")} · ${esc(o.id)}</b><span>${esc(o.side)} ${esc(o.ticker)}</span></div>
+    <label>${t("new_qty")}</label><input id="cq" type="number" min="1" step="1" value="${o.qty - o.filled}">
+    <label>${t("new_price")}</label><input id="cp" type="number" min="1" step="1" value="${o.price}">
+    <div class="sub" style="margin:8px 0">${t("change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
+  $("#cgo").onclick = async () => {
+    const b = $("#cgo"); busy(b, true);
+    try { await changeOrder(id, Math.floor(+$("#cq").value), Math.floor(+$("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }
+    catch (e) { toast(e.message); busy(b, false); }
+  };
+}
+async function changeOrder(id, qty, price) {
+  const o = S.orders.find(x => x.id === id);
+  if (!o || !o.chain_id) throw new Error("This order is not on the ledger.");
+  if (!S.key) throw new Error(t("nokey_trade"));
+  const order = { trader: S.me.user.wallet, ticker: o.ticker, qty, price, side: o.side, otype: "LIMIT", nonce: BXSign.randomNonce(), expiry: Math.floor(Date.now() / 1000) + 1800 };
+  const sig = BXSign.sign(S.key, BXSign.orderDigest(domainOf(o.market), order));
+  const cancel_sig = BXSign.sign(S.key, BXSign.cancelDigest(domainOf(o.market), o.chain_id));
+  const r = await api(`/api/orders/${id}/replace`, { method: "POST", body: { market: o.market, ticker: o.ticker, qty, price, side: o.side, otype: "LIMIT", nonce: order.nonce, expiry: order.expiry, sig, cancel_sig } });
+  S.cur = r.id;
 }
 async function cancelOrder(id) {
   const o = S.orders.find(x => x.id === id);

@@ -324,6 +324,29 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Changing a resting order", function () {
+    it("replaces it in one transaction, or leaves it untouched", async function () {
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: 290n, side: 0 })).txPromise;
+      const cancelSig = await buyer.signTypedData(domain, CANCEL_TYPES, { orderId: 1n });
+      const replace = async (fields, sig = cancelSig) => {
+        const { order, sig: traderSig } = await makeOrder(buyer, fields);
+        const att = await attestBatch([order], [v1, v2, v3]);
+        return contract.replaceOrder(1n, sig, [order], [traderSig], att, "0x");
+      };
+
+      await expect(replace({ qty: 1n, price: 1000n })).to.be.revertedWith("price outside band");
+      await expect(replace({ side: 1 })).to.be.revertedWith("replacement does not match the order");
+      const other = await outsider.signTypedData(domain, CANCEL_TYPES, { orderId: 1n });
+      await expect(replace({}, other)).to.be.revertedWith("cancel not signed by the trader");
+      expect(await contract.lockedCash(buyer.address)).to.equal(2900n);
+
+      await expect(await replace({ qty: 20n, price: 300n })).to.emit(contract, "OrderCancelled").withArgs(1n, 10n);
+      expect(await contract.lockedCash(buyer.address)).to.equal(6000n);
+      expect((await contract.getOrder(2n)).remaining).to.equal(20n);
+      expect((await contract.getOrder(1n)).remaining).to.equal(0n);
+    });
+  });
+
   describe("Wallet (deposit and signed withdrawal)", function () {
     it("deposits cash and allows signed withdrawal only from free cash", async function () {
       await expect(contract.depositCash(buyer.address, 50_000n))

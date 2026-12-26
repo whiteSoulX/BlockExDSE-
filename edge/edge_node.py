@@ -928,7 +928,18 @@ def settle(rec, sigs: dict, comp_sig: bytes = b""):
     """Send the signed order and its validator signatures to the contract, which verifies both, then match."""
     cl, o = CLIENTS[rec["market"]], rec["order"]
     t0 = time.perf_counter()
-    r = cl.place_orders([o], [bytes.fromhex(o["sig"].removeprefix("0x"))], b"".join(sigs[n] for n in sorted(sigs)), comp_sig)
+    trader_sig, att = bytes.fromhex(o["sig"].removeprefix("0x")), b"".join(sigs[n] for n in sorted(sigs))
+    if rec.get("replaces"):                              # B-16: the old order leaves the book only if the new one is placed
+        old = ORDERS[rec["replaces"]]
+        entry = next((x for x in BOOKS[rec["market"]][old["side"]] if x["id"] == old["id"] and x["remaining"] > 0), None)
+        if not entry:
+            raise RuntimeError("the order you were changing is no longer on the book")
+        r = cl.replace_order(entry["chain_id"], bytes.fromhex(rec["cancel_sig"]), o, trader_sig, att, comp_sig)
+        close_resting(old, entry, r["tx"])
+        old["replaced_by"] = rec["id"]
+        STORE.save(old)
+    else:
+        r = cl.place_orders([o], [trader_sig], att, comp_sig)
     rec.update(chain_id=r["first_id"], place_tx=r["tx"], place_block=r["block"], place_gas=r["gas"])
     rec["gas_total"] += r["gas"]
     rec["tx_count"] += 1
@@ -1009,7 +1020,7 @@ def new_rec(u, order, fast=False, sim=False, bench=None):
             "notes": [], "fast": fast, "sim": sim, "bench": bench}
 
 
-def create_order(u, order, fast=False, sim=False):
+def create_order(u, order, fast=False, sim=False, extra=None):
     market = order["market"]
     if market not in MK:
         raise HTTPException(400, "Unknown market.")
@@ -1020,6 +1031,7 @@ def create_order(u, order, fast=False, sim=False):
     if order["side"] not in S.SIDES:
         raise HTTPException(400, "Side must be BUY or SELL.")
     rec = new_rec(u, order, fast=fast, sim=sim)
+    rec.update(extra or {})
     ORDERS[rec["id"]] = rec
     STORE.save(rec)
     STATE["orders_seen"] += 1
@@ -1048,9 +1060,8 @@ class OrderIn(BaseModel):
     sig: str | None = None
 
 
-@app.post("/api/order")
-def submit_order(o: OrderIn, u=Depends(trading_user)):
-    _leader_only()
+def signed_body(o: OrderIn, wallet: str) -> dict:
+    """The order an investor signed on their device, checked for completeness."""
     if not (o.price and o.price > 0):
         raise HTTPException(400, "A signed order must carry a price (for a market order, the protective limit).")
     if o.nonce is None or not o.expiry or not o.sig:
@@ -1059,14 +1070,54 @@ def submit_order(o: OrderIn, u=Depends(trading_user)):
         nonce = int(o.nonce)
     except Exception:
         raise HTTPException(400, "The nonce must be a whole number.") from None
-    order = {"market": o.market, "trader": u["wallet"], "ticker": o.ticker, "qty": o.qty, "price": o.price, "side": o.side.upper(),
+    return {"market": o.market, "trader": wallet, "ticker": o.ticker, "qty": o.qty, "price": o.price, "side": o.side.upper(),
              "otype": o.otype.upper(), "nonce": nonce, "expiry": int(o.expiry), "sig": o.sig if o.sig.startswith("0x") else "0x" + o.sig}
-    rec = create_order(u, order)
+
+
+@app.post("/api/order")
+def submit_order(o: OrderIn, u=Depends(trading_user)):
+    _leader_only()
+    rec = create_order(u, signed_body(o, u["wallet"]))
     return {"id": rec["id"]}
 
 
 class CancelIn(BaseModel):
     sig: str | None = None
+
+
+def close_resting(rec, entry, tx):
+    """The contract has cancelled a resting order: take it off the book and record it."""
+    m = rec["market"]
+    BOOKS[m][rec["side"]] = [o for o in BOOKS[m][rec["side"]] if o["id"] != rec["id"]]
+    rec["cancelled_qty"] = entry["remaining"]
+    rec["cancel_tx"] = tx
+    rec["stages"]["cancelled"] = now_ms()
+    rec["status"] = "part_filled" if rec["filled"] else "cancelled"
+    STORE.save(rec)
+
+
+class ReplaceIn(OrderIn):
+    cancel_sig: str
+
+
+@app.post("/api/orders/{oid}/replace")
+def replace_order(oid: str, b: ReplaceIn, u=Depends(trading_user)):
+    """Change a resting limit order: the investor signs the new order and the cancellation of the old one."""
+    _leader_only()
+    old = ORDERS.get(oid)
+    if not old or old.get("owner") != u["id"]:
+        raise HTTPException(404, "unknown order")
+    if old["status"] not in ("open", "partial") or old["otype"] != "LIMIT":
+        raise HTTPException(409, "Only resting limit orders can be changed.")
+    order = signed_body(b, u["wallet"])
+    if (order["market"], order["ticker"], order["side"], order["otype"]) != (old["market"], old["ticker"], old["side"], "LIMIT"):
+        raise HTTPException(400, "A change can only alter the quantity and the price.")
+    try:
+        cancel_sig = bytes.fromhex(b.cancel_sig.removeprefix("0x")).hex()
+    except ValueError:
+        raise HTTPException(400, "The cancel signature is not valid hex.") from None
+    rec = create_order(u, order, extra={"replaces": oid, "cancel_sig": cancel_sig})
+    return {"id": rec["id"]}
 
 
 @app.post("/api/orders/{oid}/cancel")
@@ -1090,13 +1141,8 @@ def cancel_order(oid: str, b: CancelIn | None = None, u=Depends(current_user)):
             c = CLIENTS[m].cancel(entry["chain_id"], sig)       # the contract checks the investor's signature
         except RuntimeError as e:
             raise HTTPException(400, f"The contract refused the cancellation: {e}") from None
-        BOOKS[m][rec["side"]] = [o for o in BOOKS[m][rec["side"]] if o["id"] != oid]
-        rec["cancelled_qty"] = entry["remaining"]
         rec["gas_total"] += c["gas"]
-        rec["cancel_tx"] = c["tx"]
-        rec["stages"]["cancelled"] = now_ms()
-        rec["status"] = "part_filled" if rec["filled"] else "cancelled"
-        STORE.save(rec)
+        close_resting(rec, entry, c["tx"])
         bump()
     return {"id": oid, "status": rec["status"]}
 
