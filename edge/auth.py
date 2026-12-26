@@ -18,6 +18,7 @@ OTP_TTL = 300                    # 5 minutes
 OTP_MAX_ATTEMPTS = 5
 LOGIN_MAX_FAILS = 5
 LOGIN_LOCK_SECONDS = 60
+RESET_TTL = 300                  # 5 minutes to sign a password-reset request
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MOBILE_RE = re.compile(r"^(\+?88)?01[3-9]\d{8}$")        # Bangladesh mobile format
@@ -55,6 +56,11 @@ def _sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def check_new_password(password):
+    if len(password or "") < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        raise AuthError("Password must be at least 8 characters and include a letter and a number.")
+
+
 class AuthStore:
     def __init__(self):
         self.lock = threading.RLock()
@@ -62,6 +68,7 @@ class AuthStore:
         self.by_email = {}
         self.sessions = {}        # token -> (uid, expires)
         self.fails = {}           # email -> [count, locked_until]
+        self.resets = {}          # nonce -> (email, expires); short-lived, not saved
         self.seq = 0
 
     # ---------- helpers ----------
@@ -105,8 +112,7 @@ class AuthStore:
             raise AuthError("Enter a valid email address.")
         if not MOBILE_RE.match(mobile):
             raise AuthError("Enter a valid Bangladeshi mobile number, for example 01712345678.")
-        if len(password or "") < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
-            raise AuthError("Password must be at least 8 characters and include a letter and a number.")
+        check_new_password(password)
         with self.lock:
             if email in self.by_email:
                 raise AuthError("An account with this email already exists. Try signing in.", 409)
@@ -172,6 +178,31 @@ class AuthStore:
             u = self._new(name, f"guest{self.seq_quick}.{secrets.token_hex(3)}@quick.demo", "01700000000", secrets.token_urlsafe(18), "trader", "active")
             u["quick"] = True
             return u
+
+    # ---------- B-13: password reset, proved with the investor's signing key ----------
+    # There is no real e-mail or SMS, and a code shown on screen would let anyone reset anyone. So the investor signs
+    # a one-time request with the key that only they hold.
+    def reset_start(self, email):
+        """The same answer for any address, so this cannot be used to find out who has an account."""
+        with self.lock:
+            now = time.time()
+            self.resets = {n: v for n, v in list(self.resets.items())[-500:] if v[1] > now}
+            nonce = secrets.token_hex(16)
+            self.resets[nonce] = ((email or "").strip().lower(), now + RESET_TTL)
+            return nonce
+
+    def reset_finish(self, email, nonce, password, signed_by_owner):
+        """signed_by_owner(user) says whether the request carries that user's signature."""
+        email = (email or "").strip().lower()
+        check_new_password(password)
+        with self.lock:
+            asked = self.resets.pop(nonce or "", None)              # each request works once
+            u = self.users.get(self.by_email.get(email))
+            if not asked or asked[0] != email or asked[1] < time.time() or not u or not signed_by_owner(u):
+                raise AuthError("The reset was not accepted. Check the email address and the signing key.", 401)
+            u["pw"] = _hash_pw(password)
+            self.fails.pop(email, None)
+            self.sessions = {t: s for t, s in self.sessions.items() if s[0] != u["id"]}     # sign out everywhere
 
     # ---------- sessions ----------
     def _session(self, u, ttl=None):

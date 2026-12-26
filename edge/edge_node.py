@@ -16,6 +16,7 @@ import hmac
 import json
 import os
 import random
+import re
 import secrets
 import threading
 import time
@@ -507,6 +508,73 @@ class SignupIn(BaseModel):
 class LoginIn(BaseModel):
     email: str
     password: str
+
+
+class ResetStartIn(BaseModel):
+    email: str
+
+
+class ResetIn(BaseModel):
+    email: str
+    nonce: str
+    signature: str
+    password: str
+
+
+class KeyBackupIn(BaseModel):
+    salt: str
+    iv: str
+    data: str
+
+
+def reset_digest(email: str, nonce: str) -> bytes:
+    """What the browser signs to reset a password. A plain SHA-256 text, so it can never pass as an order or withdrawal."""
+    return hashlib.sha256(f"BlockExDSE password reset\n{email.strip().lower()}\n{nonce}".encode()).digest()
+
+
+def _is_demo(u):
+    return u["name"] in DEMO_NAMES and u["email"].endswith("@blockexdse.demo")
+
+
+@app.post("/api/auth/reset/start")
+def reset_start(b: ResetStartIn):
+    _leader_only()
+    return {"nonce": AUTH.reset_start(b.email)}
+
+
+@app.post("/api/auth/reset/finish")
+def reset_finish(b: ResetIn):
+    _leader_only()
+
+    def signed_by_owner(u):
+        if u["role"] != "trader" or not u["wallet"] or _is_demo(u):       # demo accounts are shared by all visitors
+            return False
+        try:
+            return S.recover(reset_digest(b.email, b.nonce), b.signature).lower() == u["wallet"].lower()
+        except ValueError:
+            return False
+
+    AUTH.reset_finish(b.email, b.nonce, b.password, signed_by_owner)
+    return {"ok": True}
+
+
+# B-13 key recovery: the browser encrypts the signing key with a recovery passphrase. The server keeps only the
+# encrypted copy and never receives the passphrase, so it cannot sign for the investor.
+@app.get("/api/key-backup")
+def key_backup_get(u=Depends(trading_user)):
+    _leader_only()
+    return {"backup": u.get("key_backup")}
+
+
+@app.post("/api/key-backup")
+def key_backup_set(b: KeyBackupIn, u=Depends(trading_user)):
+    _leader_only()
+    if _is_demo(u):
+        raise HTTPException(400, "Demo accounts do not need a backup.")
+    if not all(re.fullmatch(r"[0-9a-f]+", x) and len(x) <= 400 for x in (b.salt, b.iv, b.data)):
+        raise HTTPException(400, "The encrypted backup is not valid.")
+    u["key_backup"] = {"salt": b.salt, "iv": b.iv, "data": b.data}
+    return {"ok": True}
 
 
 class OtpIn(BaseModel):

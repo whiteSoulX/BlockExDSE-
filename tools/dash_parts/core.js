@@ -82,10 +82,12 @@ const L = {
     confirm_pay: "Confirm practice payment", min_max: "Between", and: "and", wd_title: "Withdraw", send_to: "Send to", free_cash: "Free cash",
     wd_note: "You sign this withdrawal on your phone. The contract checks your signature; nobody else can take your money out.", sign_wd: "Sign & withdraw",
     done_dep: "Money added", done_wd: "Withdrawal sent", ref_id: "Reference", close: "Close",
+    forgot: "Forgot password?", reset_note: "Prove it is you with your signing key. If this device holds the key, leave the key box empty.", reset_key: "Signing key (from your backup)", new_pw: "New password", reset_go: "Reset password", reset_ok: "Password changed. Sign in with the new one.", reset_nokey: "Enter your signing key.", back_signin: "Back to sign in",
+    bk_note: "Save an encrypted copy of your key, so you can restore it on another device. Use a passphrase of 10 or more characters that is not your password. Nobody can reset it.", bk_pass: "Recovery passphrase", bk_save: "Save encrypted backup", bk_saved: "Backup saved.", bk_restore: "Restore from backup", bk_short: "Use 10 characters or more.", bk_none: "No backup has been saved for this account.", bad_pass: "Wrong passphrase.", need_https: "This needs a secure (https) connection.",
     profile: "Profile", id_end: "ID ending", language: "Language", key: "Signing key", backup: "Show key to back it up", hidekey: "Hide key",
     key_have: "This phone holds the key for your account. Every order, cancel and withdrawal is signed here.",
     key_demo: "Demo account: this is a published test key. An account you create gets its own key, made on your phone.",
-    key_backup: "Back the key up. If this browser's storage is cleared, the key is gone and nobody can restore it.",
+    key_backup: "Back the key up. If this browser's storage is cleared and you have no backup, the key is gone for good.",
     key_missing: "This phone does not hold your signing key. Paste the key you backed up.", import: "Import key",
     guided: "Guided first trade", guided_s: "Walk through a practice trade step by step", check: "Check the system yourself",
     run_audit: "Run the independent audit", audit_s: "Re-checks every signature, approval and balance from the blockchain alone",
@@ -204,10 +206,12 @@ const L = {
     confirm_pay: "অনুশীলন পেমেন্ট নিশ্চিত করুন", min_max: "সীমা", and: "থেকে", wd_title: "উত্তোলন", send_to: "যেখানে পাঠাবেন", free_cash: "ব্যবহারযোগ্য টাকা",
     wd_note: "এই উত্তোলন আপনি নিজের ফোনে সই করেন। কন্ট্র্যাক্ট আপনার সই যাচাই করে; অন্য কেউ আপনার টাকা তুলতে পারে না।", sign_wd: "সই করে উত্তোলন",
     done_dep: "টাকা যোগ হয়েছে", done_wd: "উত্তোলন পাঠানো হয়েছে", ref_id: "রেফারেন্স", close: "বন্ধ",
+    forgot: "পাসওয়ার্ড ভুলে গেছেন?", reset_note: "সই করার চাবি দিয়ে প্রমাণ করুন এটি আপনি। এই ডিভাইসে চাবি থাকলে চাবির ঘর খালি রাখুন।", reset_key: "সই করার চাবি (আপনার ব্যাকআপ থেকে)", new_pw: "নতুন পাসওয়ার্ড", reset_go: "পাসওয়ার্ড বদলান", reset_ok: "পাসওয়ার্ড বদলেছে। নতুনটি দিয়ে সাইন ইন করুন।", reset_nokey: "আপনার সই করার চাবি দিন।", back_signin: "সাইন ইনে ফিরুন",
+    bk_note: "চাবির একটি এনক্রিপ্ট করা কপি রাখুন, যাতে অন্য ডিভাইসে ফিরিয়ে আনতে পারেন। পাসওয়ার্ড নয় এমন ১০ বা বেশি অক্ষরের পাসফ্রেজ দিন। এটি কেউ রিসেট করতে পারবে না।", bk_pass: "রিকভারি পাসফ্রেজ", bk_save: "এনক্রিপ্ট করা ব্যাকআপ রাখুন", bk_saved: "ব্যাকআপ রাখা হয়েছে।", bk_restore: "ব্যাকআপ থেকে ফিরিয়ে আনুন", bk_short: "১০ বা তার বেশি অক্ষর দিন।", bk_none: "এই অ্যাকাউন্টের কোনো ব্যাকআপ নেই।", bad_pass: "পাসফ্রেজ ভুল।", need_https: "এর জন্য নিরাপদ (https) সংযোগ লাগবে।",
     profile: "প্রোফাইল", id_end: "NID শেষ ৪ সংখ্যা", language: "ভাষা", key: "সই করার চাবি", backup: "ব্যাকআপের জন্য চাবি দেখান", hidekey: "চাবি লুকান",
     key_have: "এই ফোনে আপনার অ্যাকাউন্টের চাবি আছে। প্রতিটি অর্ডার, বাতিল ও উত্তোলন এখানেই সই হয়।",
     key_demo: "ডেমো অ্যাকাউন্ট: এটি একটি প্রকাশিত পরীক্ষামূলক চাবি। আপনি নতুন অ্যাকাউন্ট খুললে আপনার ফোনেই নিজের চাবি তৈরি হবে।",
-    key_backup: "চাবির ব্যাকআপ রাখুন। ব্রাউজারের ডেটা মুছে গেলে চাবি হারাবে, কেউ তা ফেরত দিতে পারবে না।",
+    key_backup: "চাবির ব্যাকআপ রাখুন। ব্রাউজারের ডেটা মুছে গেলে এবং ব্যাকআপ না থাকলে চাবি আর ফেরত পাওয়া যাবে না।",
     key_missing: "এই ফোনে আপনার সই করার চাবি নেই। ব্যাকআপ করা চাবিটি পেস্ট করুন।", import: "চাবি ইমপোর্ট",
     guided: "গাইডসহ প্রথম ট্রেড", guided_s: "ধাপে ধাপে একটি অনুশীলন ট্রেড", check: "নিজেই সিস্টেম যাচাই করুন",
     run_audit: "স্বাধীন অডিট চালান", audit_s: "শুধু ব্লকচেইন থেকে প্রতিটি সই, অনুমোদন ও ব্যালান্স আবার যাচাই করে",
@@ -326,6 +330,29 @@ const H = h => h ? `<span class="hash mono" data-full="${esc(h)}" title="Click t
 function busy(btn, on) { if (btn) btn.disabled = on; }
 
 /* ───────── the investor's signing key (stays on this device) ───────── */
+/* B-13: password reset and encrypted key backup. WebCrypto needs https or localhost. */
+const toHex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, "0")).join("");
+const fromHex = h => new Uint8Array((h.match(/../g) || []).map(x => parseInt(x, 16)));
+function needCrypto() { if (!window.crypto || !crypto.subtle) throw new Error(t("need_https")); }
+async function resetDigest(email, nonce) {
+  needCrypto();
+  return "0x" + toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`BlockExDSE password reset\n${email.trim().toLowerCase()}\n${nonce}`)));
+}
+async function backupCipher(passphrase, salt) {
+  needCrypto();
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600000 }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function sealKey(key, passphrase) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await backupCipher(passphrase, salt), new TextEncoder().encode(key));
+  return { salt: toHex(salt), iv: toHex(iv), data: toHex(data) };
+}
+async function openKey(box, passphrase) {
+  const cipher = await backupCipher(passphrase, fromHex(box.salt));
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromHex(box.iv) }, cipher, fromHex(box.data))); }
+  catch (e) { throw new Error(t("bad_pass")); }
+}
 const keyStore = {
   get(email) { try { return localStorage.getItem("bx_key_" + String(email).toLowerCase()); } catch (e) { return null; } },
   set(email, k) { try { localStorage.setItem("bx_key_" + String(email).toLowerCase(), k); return true; } catch (e) { return false; } },

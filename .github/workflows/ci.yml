@@ -63,6 +63,9 @@ jobs:
       - name: Resting orders can be changed
         run: .venv/bin/python scripts/replace_test.py
 
+      - name: Password reset and key backup
+        run: .venv/bin/python scripts/recovery_test.py
+
       - name: Independent ledger audit
         run: .venv/bin/python scripts/audit_chain.py
 
