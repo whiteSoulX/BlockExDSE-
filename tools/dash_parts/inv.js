@@ -511,7 +511,8 @@ function syncTrade() {
   if (!(q > 0) || (!mkt && !(p > 0))) { block = true; $("#risk").innerHTML = ""; $("#cost").innerHTML = ""; $("#warn").innerHTML = ""; busy($("#go"), true); return; }
   const r = riskOf(tk, q, p, S.otype), estPx = mkt ? (best ?? x.ref) : p, total = q * estPx;
   const have = pfm ? (S.side === "BUY" ? pfm.cash : (pfm.shares[tk] || 0)) : null;
-  $("#cost").innerHTML = `<div class="cost"><span>${S.side === "BUY" ? t("you_pay") : t("you_get")}<br><b>${cash$(m, total)}</b></span><span style="text-align:right">${S.side === "BUY" ? t("available") : t("avail_sh")}<br><b>${have == null ? "…" : S.side === "BUY" ? cash$(m, have) : num(have) + " " + t("shares")}</b></span></div>`;
+  const bps = cfg.fee_bps || 0, feeOf = v => Math.floor(v * bps / 10000), net = S.side === "BUY" ? total + feeOf(total) : total - feeOf(total);
+  $("#cost").innerHTML = `<div class="cost"><span>${S.side === "BUY" ? t("you_pay") : t("you_get")}<br><b>${cash$(m, net)}</b>${bps ? `<br><small class="sub">${t("fee_incl")} ${cash$(m, feeOf(total))} (${num(bps / 100)}%)</small>` : ""}</span><span style="text-align:right">${S.side === "BUY" ? t("available") : t("avail_sh")}<br><b>${have == null ? "…" : S.side === "BUY" ? cash$(m, have) : num(have) + " " + t("shares")}</b></span></div>`;
   const qn = cfg.quorum, n = S.info.validators, pin = Math.min(r.score / 100, 100);
   $("#risk").innerHTML = `<div class="risk ${r.esc ? "esc" : ""}"><div class="rt"><span>${t("risk_t")}</span><span>${num(r.score)} / ${num(10000)}</span></div>
     <div class="meter"><div class="thr"></div><div class="pin" style="left:${pin}%"></div></div>
@@ -520,7 +521,7 @@ function syncTrade() {
   if (r.out && !mkt) { warn = `<div class="warnbox">${t("out_band")}</div>`; block = true; }
   else if (r.big) { warn = `<div class="warnbox">${t("too_big")}</div>`; block = true; }
   else if (mkt && best == null) { warn = `<div class="warnbox soft">${t("no_side_mkt")}</div>`; }
-  else if (have != null && S.side === "BUY" && (mkt ? q * x.hi : total) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
+  else if (have != null && S.side === "BUY" && (mkt ? q * x.hi + feeOf(q * x.hi) : net) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
   else if (have != null && S.side === "SELL" && q > have) { warn = `<div class="warnbox">${t("no_shares")}</div>`; block = true; }
   if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t("mkt_note")}</div>`;
   if (snap() && snap().open === false) { warn = `<div class="warnbox">${t("mkt_shut")}</div>`; block = true; }

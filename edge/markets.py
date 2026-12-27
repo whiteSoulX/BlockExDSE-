@@ -28,6 +28,8 @@ def band_bps(cfg, ref):
     return int(round(band(cfg, ref) * 10000))
 
 
+import os
+
 MARKETS = {
     "DSE": {
         "code": "DSE", "name": "Dhaka Stock Exchange", "country": "Bangladesh", "currency": "BDT",
@@ -37,6 +39,8 @@ MARKETS = {
         "fmt": {"div": 1, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 0},
         "risk_notional": 500_000, "max_qty": 10_000,     # max_qty: "fat finger" cap, checked only at the edge
         "risk_window": 600,      # seconds: a trader's order value over this window counts towards the risk score
+        # B-14: commission in basis points on each side of a trade (40 = 0.40%); 0 turns it off. Fixed at deployment.
+        "fee_bps": int(os.getenv("FEE_BPS_DSE", "40")),
         "demo_cash": 5_000_000, "demo_shares": 500, "new_cash": 1_000_000, "new_shares": 100,
         # v2.1 practice wallet (simulated payments; amounts in BDT)
         "wallet": {"methods": ["bkash", "nagad", "rocket", "bank"], "min": 500, "max": 500_000},

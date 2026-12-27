@@ -64,6 +64,8 @@ contract BlockExDSE {
     mapping(bytes32 => TickerCfg) public tickers;
     mapping(address => uint256) public cash;
     mapping(address => uint256) public lockedCash;
+    uint256 public feeBps;                               // B-14: commission in basis points, paid by buyer and seller
+    uint256 public feesCollected;
     mapping(address => mapping(bytes32 => uint256)) public holdings;
     mapping(address => mapping(bytes32 => uint256)) public lockedShares;
     mapping(address => mapping(uint256 => bool)) public usedNonce;
@@ -104,6 +106,14 @@ contract BlockExDSE {
     }
     function setRiskNotional(uint256 v) external onlyAdmin { riskNotional = v; }
     function setRiskWindow(uint256 v) external onlyAdmin { riskWindow = v; }
+    /// Fixed before the first order, so that money locked for a resting order always matches the rate it was locked at.
+    function setFeeBps(uint256 v) external onlyAdmin {
+        require(orderCount == 0, "fee is fixed once orders exist");
+        require(v <= 200, "fee too high");
+        feeBps = v;
+    }
+    /// Rounded down. Rounding down also guarantees that partial fills never need more than was locked.
+    function fee(uint256 value) public view returns (uint256) { return value * feeBps / 10000; }
     function setTicker(bytes32 ticker, uint256 ref, uint256 bandBps) external onlyAdmin {
         require(ref > 0 && bandBps < 10000, "bad ticker config");
         tickers[ticker] = TickerCfg(ref, bandBps);
@@ -335,7 +345,7 @@ contract BlockExDSE {
             holdings[o.trader][o.ticker] -= o.qty;
             lockedShares[o.trader][o.ticker] += o.qty;
         } else {                                             // buy: lock cash at the limit price
-            uint256 need = o.qty * o.price;
+            uint256 need = o.qty * o.price + fee(o.qty * o.price);   // the commission is locked too
             require(cash[o.trader] >= need, "insufficient cash");
             cash[o.trader] -= need;
             lockedCash[o.trader] += need;
@@ -361,9 +371,7 @@ contract BlockExDSE {
         require(block.timestamp <= b.expiry && block.timestamp <= s.expiry, "order expired");
         qty = b.remaining < s.remaining ? b.remaining : s.remaining;
         price = buyId < sellId ? b.price : s.price;         // the resting (earlier) order sets the price
-        lockedCash[b.trader] -= qty * uint256(b.price);
-        cash[b.trader] += qty * (uint256(b.price) - price); // refund of price improvement
-        cash[s.trader] += qty * price;
+        _payCash(b.trader, s.trader, b.remaining, b.price, qty, price);
         lockedShares[s.trader][b.ticker] -= qty;
         holdings[b.trader][b.ticker] += qty;
         b.remaining -= uint64(qty);
@@ -373,6 +381,18 @@ contract BlockExDSE {
         tid = ++tradeCount;
         trades[tid] = Trade(uint48(buyId), uint48(sellId), uint64(qty), uint64(price), uint32(block.timestamp), bytes32(0));
         emit TradeSettled(tid, buyId, sellId, qty, price);
+    }
+
+    /// The buyer pays the value and the commission out of the locked money and gets the rest back (price improvement);
+    /// the seller receives the value less the commission.
+    function _payCash(address buyer, address seller, uint256 open, uint256 limit, uint256 qty, uint256 price) internal {
+        uint256 released = open * limit + fee(open * limit) - ((open - qty) * limit + fee((open - qty) * limit));
+        uint256 value = qty * price;
+        uint256 charge = fee(value);
+        lockedCash[buyer] -= released;
+        cash[buyer] += released - value - charge;
+        cash[seller] += value - charge;
+        feesCollected += 2 * charge;
     }
 
     /// A limit order can only be cancelled with the investor's signature. The relayer may cancel without one in two
@@ -392,8 +412,9 @@ contract BlockExDSE {
         o.remaining = 0;
         o.status = Status.Cancelled;
         if (o.side == Side.Buy) {
-            lockedCash[o.trader] -= rem * uint256(o.price);
-            cash[o.trader] += rem * uint256(o.price);
+            uint256 back = rem * uint256(o.price) + fee(rem * uint256(o.price));
+            lockedCash[o.trader] -= back;
+            cash[o.trader] += back;
         } else {
             lockedShares[o.trader][o.ticker] -= rem;
             holdings[o.trader][o.ticker] += rem;

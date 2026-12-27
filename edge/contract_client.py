@@ -232,6 +232,21 @@ class ContractClient:
         except Exception:                        # a saved exchange with a contract deployed before B-15
             return False
 
+    def set_fee_bps(self, bps):
+        return self._tx(self.c.functions.setFeeBps(int(bps)))
+
+    def fee_bps(self):
+        try:
+            return self.c.functions.feeBps().call()
+        except Exception:                        # a saved exchange with a contract deployed before B-14
+            return 0
+
+    def fees_collected(self):
+        try:
+            return self.c.functions.feesCollected().call()
+        except Exception:
+            return 0
+
     def set_risk_window(self, seconds):
         return self._tx(self.c.functions.setRiskWindow(int(seconds)))
 
@@ -264,4 +279,4 @@ class ContractClient:
         f = self.c.functions
         return {"quorum_std": f.quorumStd().call(), "quorum_esc": f.quorumEsc().call(), "validators": f.getValidators().call(),
                 "compliance": f.compliance().call(), "compliance2": self.second_reviewer(), "risk_notional": f.riskNotional().call(), "domain": S.hx(self.domain),
-                "risk_window": self.risk_window()}
+                "risk_window": self.risk_window(), "fee_bps": self.fee_bps()}

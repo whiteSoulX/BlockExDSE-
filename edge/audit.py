@@ -209,8 +209,13 @@ def audit_market(cl, trade_log=None) -> dict:
         if n == "SharesCredited":
             shares_in[a["ticker"]] = shares_in.get(a["ticker"], 0) + a["qty"]
     shares_ok = all(sum(f.holdings(t, tk).call() + f.lockedShares(t, tk).call() for t in traders) == q for tk, q in shares_in.items())
-    add("No cash was created or destroyed", cash_in == cash_now,
-        f"issued {registered}" + (f", added {deposited}, withdrawn {withdrawn}" if deposited or withdrawn else "") + f", held now {cash_now} across {len(traders)} accounts")
+    fee_bps = cfg.get("fee_bps", 0)
+    fees = cl.fees_collected()
+    due = sum(2 * (a["qty"] * a["price"] * fee_bps // 10000) for _, _, n, a, _ in events if n == "TradeSettled")
+    if fee_bps:
+        add("Commission matches the trades", fees == due, f"{fees} collected at {fee_bps / 100:.2f}% on each side")
+    add("No cash was created or destroyed", cash_in == cash_now + fees,
+        f"issued {registered}" + (f", added {deposited}, withdrawn {withdrawn}" if deposited or withdrawn else "") + f", held now {cash_now} across {len(traders)} accounts" + (f", commission {fees}" if fees else ""))
     add("No shares were created or destroyed", shares_ok, f"{len(shares_in)} tickers checked across {len(traders)} accounts")
 
     # ── 4b (v2.1): every withdrawal was signed by the investor who owned the cash ──

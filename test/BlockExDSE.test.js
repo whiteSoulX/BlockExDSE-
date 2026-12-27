@@ -347,6 +347,27 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Commission", function () {
+    it("charges both sides, keeps nothing locked after partial fills, and returns it on cancel", async function () {
+      await expect(contract.setFeeBps(201n)).to.be.revertedWith("fee too high");
+      await contract.setFeeBps(40n);
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 10n, price: 301n, side: 0 })).txPromise;
+      expect(await contract.lockedCash(buyer.address)).to.equal(3022n);          // 3010 + 12
+      await expect(contract.setFeeBps(0n)).to.be.revertedWith("fee is fixed once orders exist");
+      for (const id of [2n, 3n]) {
+        await (await placeSingle(seller, [v1, v2, v3], { qty: 3n, price: 299n, side: 1 })).txPromise;
+        await contract.matchOrders(1n, id);
+      }
+      // two fills of 3 at the resting price 301: value 903, commission 3 on each side
+      expect(await contract.cash(seller.address)).to.equal(START_CASH + 2n * (903n - 3n));
+      expect(await contract.feesCollected()).to.equal(12n);
+      const sig = await buyer.signTypedData(domain, CANCEL_TYPES, { orderId: 1n });
+      await contract.cancelOrder(1n, sig);
+      expect(await contract.lockedCash(buyer.address)).to.equal(0n);
+      expect(await contract.cash(buyer.address)).to.equal(START_CASH - 2n * (903n + 3n));
+    });
+  });
+
   describe("Wallet (deposit and signed withdrawal)", function () {
     it("deposits cash and allows signed withdrawal only from free cash", async function () {
       await expect(contract.depositCash(buyer.address, 50_000n))

@@ -1310,6 +1310,7 @@ def info():
             continue
         markets[m] = {k: cfg[k] for k in ("code", "name", "country", "currency", "hours", "model", "tick_note", "fmt", "new_cash", "new_shares", "risk_notional", "max_qty")}
         markets[m]["contract"] = DEP["contracts"][m]
+        markets[m]["fee_bps"] = CLIENTS[m].fee_bps()
         markets[m]["domain"] = S.hx(CLIENTS[m].domain)
         markets[m]["quorum"] = {"routine": QUORUM[m][0], "risky": QUORUM[m][1]}
         markets[m]["counts"] = CLIENTS[m].counts()
