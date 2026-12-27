@@ -96,6 +96,8 @@ def submit(token, ticker, side, qty, price=None, market="DSE", otype="LIMIT", ke
     if price is None:                                       # market order: protective limit at the band edge
         t = market_info(market)["tickers"][ticker]
         price = t["hi"] if side == "BUY" else t["lo"]
+    else:                                                   # given as a person types it: taka on the DSE, pence on the LSE
+        price = round(price * market_info(market)["fmt"]["price_div"])
     o = sign_order(key or KEYS[token], market, wallet_of(token), ticker, side, qty, price, otype, ttl)
     body = {k: o[k] for k in ("market", "ticker", "qty", "price", "side", "otype", "expiry", "sig")} | {"nonce": str(o["nonce"])}
     s, j = call("/api/order", body, token=token)

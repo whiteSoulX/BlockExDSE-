@@ -235,6 +235,9 @@ class ContractClient:
     def set_fee_bps(self, bps):
         return self._tx(self.c.functions.setFeeBps(int(bps)))
 
+    def set_tick_size(self, tick):
+        return self._tx(self.c.functions.setTickSize(int(tick)))
+
     def fee_bps(self):
         try:
             return self.c.functions.feeBps().call()

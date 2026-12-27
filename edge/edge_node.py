@@ -279,12 +279,12 @@ def bps_of(m, t):
 
 
 def limits(m, t):
-    return S.band_limits(ref_of(m, t), bps_of(m, t))
+    return S.band_limits(ref_of(m, t), bps_of(m, t), MK[m].get("tick", 1))
 
 
 def protective_price(m, t, side):
     """A market order carries a protective limit at the edge of the allowed band."""
-    return S.protective_price(ref_of(m, t), bps_of(m, t), side)
+    return S.protective_price(ref_of(m, t), bps_of(m, t), side, MK[m].get("tick", 1))
 
 
 def risk_of(o: dict) -> dict:
@@ -360,7 +360,10 @@ def validate(o: dict):
         return False, "the order has expired"
     ref, bps = ref_of(m, o["ticker"]), bps_of(m, o["ticker"])
     if not S.in_band(ref, bps, price):
-        return False, f"price outside the ±{bps / 100:.2f}% band of reference {ref}"
+        return False, f"price outside the ±{bps / 100:.2f}% band of reference {ref / MK[m]['fmt']['price_div']:g}"
+    tick = MK[m].get("tick", 1)
+    if price % tick:
+        return False, f"price must be a multiple of {tick / MK[m]['fmt']['price_div']:.2f}"
     if qty > MK[m]["max_qty"]:
         return False, f"quantity above the order size limit of {MK[m]['max_qty']} (possible input error)"
     return True, "ok"
@@ -1311,6 +1314,7 @@ def info():
         markets[m] = {k: cfg[k] for k in ("code", "name", "country", "currency", "hours", "model", "tick_note", "fmt", "new_cash", "new_shares", "risk_notional", "max_qty")}
         markets[m]["contract"] = DEP["contracts"][m]
         markets[m]["fee_bps"] = CLIENTS[m].fee_bps()
+        markets[m]["tick"] = cfg.get("tick", 1)
         markets[m]["domain"] = S.hx(CLIENTS[m].domain)
         markets[m]["quorum"] = {"routine": QUORUM[m][0], "risky": QUORUM[m][1]}
         markets[m]["counts"] = CLIENTS[m].counts()
@@ -1439,7 +1443,7 @@ def wallet_deposit(b: DepositIn, u=Depends(trading_user)):
     if b.method not in w["methods"]:
         raise HTTPException(400, "Choose a payment method.")
     if not (w["min"] <= b.amount <= w["max"]):
-        raise HTTPException(400, f"Amount must be between {w['min']} and {w['max']}.")
+        raise HTTPException(400, f"Amount must be between {w['min'] // MK[b.market]['fmt']['div']} and {w['max'] // MK[b.market]['fmt']['div']}.")
     with WALLET_LOCK:
         r = CLIENTS[b.market].deposit_cash(u["wallet"], b.amount)
         ref = "SIM-" + secrets.token_hex(3).upper()
@@ -1458,7 +1462,7 @@ def wallet_withdraw(b: WithdrawIn, u=Depends(trading_user)):
     if b.method not in w["methods"]:
         raise HTTPException(400, "Choose where to send the money.")
     if not (0 < b.amount <= w["max"]):
-        raise HTTPException(400, f"Amount must be between 1 and {w['max']}.")
+        raise HTTPException(400, f"Amount must be above 0 and at most {w['max'] // MK[b.market]['fmt']['div']}.")
     try:
         nonce, sig = int(b.nonce), bytes.fromhex(b.sig.removeprefix("0x"))
         signer = S.recover(S.withdraw_digest(CLIENTS[b.market].domain, u["wallet"], b.amount, nonce, b.expiry), sig)
@@ -1517,7 +1521,8 @@ def price_history(market: str, ticker: str, days: int = 30):
         p = min(max(p, ref * (1 - 2.5 * bps / 10000)), ref * (1 + 2.5 * bps / 10000))
         closes.append(p)
     shift = ref - closes[-1]                                       # end the series at the reference price
-    closes = [max(1, round(c + shift * (i + 1) / days)) for i, c in enumerate(closes)]
+    tick = MK[market].get("tick", 1)
+    closes = [max(tick, round((c + shift * (i + 1) / days) / tick) * tick) for i, c in enumerate(closes)]
     day = 86_400_000
     start = (now_ms() // day) * day
     return {"market": market, "ticker": ticker, "ref": ref, "illustrative": True,
@@ -1724,7 +1729,8 @@ def sim_loop():
             t = random.choice(list(MK[m]["tickers"]))
             ref = ref_of(m, t)
             last = STATS[m][t]["last"] or ref
-            step = max(1, round(ref * 0.005))
+            tick = MK[m].get("tick", 1)
+            step = max(1, round(ref * 0.005 / tick)) * tick
             side = random.choice(["BUY", "SELL"])
             qty = random.randint(1, 15)
             dev = (last - ref) / ref                    # v2.1: gentle pull back towards the reference price, so the demo

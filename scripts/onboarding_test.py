@@ -39,7 +39,7 @@ check("broker approves; the browser-made address is registered on-chain", bool(m
 _, me = call("/api/me", token=tok)
 p = me.get("portfolios", {}).get("DSE", {})
 l = me.get("portfolios", {}).get("LSE", {})
-check("registered on-chain on both markets with starting balances", p.get("cash") == 1_000_000 and p.get("shares", {}).get("ROBI") == 100 and l.get("cash") == 10_000_000 and l.get("shares", {}).get("HSBA") == 100, f"DSE cash={p.get('cash')} LSE cash={l.get('cash')}")
+check("registered on-chain on both markets with starting balances", p.get("cash") == 100_000_000 and p.get("shares", {}).get("ROBI") == 100 and l.get("cash") == 10_000_000 and l.get("shares", {}).get("HSBA") == 100, f"DSE cash={p.get('cash')} LSE cash={l.get('cash')}")
 
 carol = login("carol@blockexdse.demo")
 submit(carol, "ROBI", "SELL", 20, 28)

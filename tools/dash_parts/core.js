@@ -57,7 +57,7 @@ const L = {
     new_order: "New order", checked_by: "checked by 4 edge validators", stock: "Stock", quantity: "Quantity", limit: "Limit", market_o: "Market",
     limit_help: "Limit: you choose the highest price you will pay (or the lowest you will accept when selling). Market: you take the best price available now.",
     best_seller: "Best seller now", best_buyer: "Best buyer now", none_side: "none", allowed: "Allowed",
-    fee_incl: "includes commission", you_pay: "You pay about", you_get: "You receive about", available: "Available", avail_sh: "You own",
+    fee_incl: "includes commission", off_tick: "Price must be in steps of", you_pay: "You pay about", you_get: "You receive about", available: "Available", avail_sh: "You own",
     risk_t: "RACD risk score", routine: "Routine", escalated: "Escalated", needs: "needs", approvals: "approvals", of: "of", not3: "not",
     risk_routine: "Normal-size order near the usual price: 3 of 4 validators must approve.",
     risk_esc: "Large or unusual order: all 4 validators must approve.",
@@ -182,7 +182,7 @@ const L = {
     new_order: "নতুন অর্ডার", checked_by: "৪টি এজ ভ্যালিডেটর যাচাই করে", stock: "শেয়ার", quantity: "পরিমাণ", limit: "লিমিট", market_o: "মার্কেট",
     limit_help: "লিমিট: আপনি সর্বোচ্চ কত দাম দেবেন (বিক্রিতে সর্বনিম্ন কত নেবেন) তা ঠিক করেন। মার্কেট: এখনকার সেরা দামে লেনদেন হয়।",
     best_seller: "এখনকার সেরা বিক্রেতা", best_buyer: "এখনকার সেরা ক্রেতা", none_side: "নেই", allowed: "অনুমোদিত",
-    fee_incl: "কমিশনসহ", you_pay: "আনুমানিক খরচ", you_get: "আনুমানিক পাবেন", available: "ব্যবহারযোগ্য", avail_sh: "আপনার আছে",
+    fee_incl: "কমিশনসহ", off_tick: "দাম এই ধাপে দিতে হবে:", you_pay: "আনুমানিক খরচ", you_get: "আনুমানিক পাবেন", available: "ব্যবহারযোগ্য", avail_sh: "আপনার আছে",
     risk_t: "RACD ঝুঁকি স্কোর", routine: "সাধারণ", escalated: "উচ্চ ঝুঁকি", needs: "লাগবে", approvals: "অনুমোদন", of: "এর মধ্যে", not3: "নয়",
     risk_routine: "স্বাভাবিক আকারের, স্বাভাবিক দামের অর্ডার: ৪টির মধ্যে ৩টি ভ্যালিডেটরের অনুমোদন লাগবে।",
     risk_esc: "বড় বা অস্বাভাবিক অর্ডার: ৪টি ভ্যালিডেটরের সবার অনুমোদন লাগবে।",
@@ -295,14 +295,19 @@ function setLang(l) { S.lang = l; if (l === "bn") setFlag("bangla"); localStorag
 /* ───────── numbers ───────── */
 const MK = () => S.info.markets[S.market];
 function money(m, n) { const f = S.info.markets[m].fmt; return f.prefix + (n / f.div).toLocaleString(undefined, { minimumFractionDigits: f.dec, maximumFractionDigits: f.dec }) + f.suffix; }
-function px(m, n) { return fmt(n) + S.info.markets[m].fmt.price_suffix; }
+function px(m, n) { const f = S.info.markets[m].fmt; return (n / f.price_div).toLocaleString(undefined, { minimumFractionDigits: f.price_dec, maximumFractionDigits: f.price_dec }) + f.price_suffix; }
+/* B-14c: prices are kept in the contract's unit (poisha on the DSE); these convert to and from what a person types */
+const toPx = (m, n) => n / S.info.markets[m].fmt.price_div;
+const fromPx = (m, v) => Math.round(+v * S.info.markets[m].fmt.price_div);
+const tickOf = m => (S.info.markets[m].tick || 1) / S.info.markets[m].fmt.price_div;
 /* investor screens: Tk with Bangladeshi grouping (2,45,300), Bangla digits in Bangla mode; pounds for the LSE */
 function cash$(m, n, dec) {
   const f = S.info.markets[m].fmt, v = n / f.div;
-  if (m === "DSE") return (S.lang === "bn" ? "৳" : "Tk ") + v.toLocaleString(loc(), { maximumFractionDigits: dec ?? 0 });
+  const d = dec ?? (Number.isInteger(v) ? 0 : 2);
+  if (m === "DSE") return (S.lang === "bn" ? "৳" : "Tk ") + v.toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
   return "£" + v.toLocaleString(S.lang === "bn" ? "bn-BD" : "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-function price$(m, n) { return m === "DSE" ? cash$(m, n) : num(n) + "p"; }
+function price$(m, n) { return m === "DSE" ? cash$(m, n, 2) : num(n) + "p"; }
 function num(n) { return Number(n).toLocaleString(loc()); }
 function pct(c) { return (c > 0 ? "+" : "") + Number(c).toLocaleString(loc(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%"; }
 function pcHTML(c) { return `<span class="pc ${c > 0 ? "up" : c < 0 ? "dn" : "fl"} ${c > 0 ? "up" : c < 0 ? "dn" : ""}">${c > 0 ? "▲" : c < 0 ? "▼" : ""} ${pct(Math.abs(c)).replace("+", "")}</span>`; }

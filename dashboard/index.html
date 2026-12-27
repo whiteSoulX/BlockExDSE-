@@ -537,7 +537,7 @@ const L = {
     new_order: "New order", checked_by: "checked by 4 edge validators", stock: "Stock", quantity: "Quantity", limit: "Limit", market_o: "Market",
     limit_help: "Limit: you choose the highest price you will pay (or the lowest you will accept when selling). Market: you take the best price available now.",
     best_seller: "Best seller now", best_buyer: "Best buyer now", none_side: "none", allowed: "Allowed",
-    fee_incl: "includes commission", you_pay: "You pay about", you_get: "You receive about", available: "Available", avail_sh: "You own",
+    fee_incl: "includes commission", off_tick: "Price must be in steps of", you_pay: "You pay about", you_get: "You receive about", available: "Available", avail_sh: "You own",
     risk_t: "RACD risk score", routine: "Routine", escalated: "Escalated", needs: "needs", approvals: "approvals", of: "of", not3: "not",
     risk_routine: "Normal-size order near the usual price: 3 of 4 validators must approve.",
     risk_esc: "Large or unusual order: all 4 validators must approve.",
@@ -662,7 +662,7 @@ const L = {
     new_order: "নতুন অর্ডার", checked_by: "৪টি এজ ভ্যালিডেটর যাচাই করে", stock: "শেয়ার", quantity: "পরিমাণ", limit: "লিমিট", market_o: "মার্কেট",
     limit_help: "লিমিট: আপনি সর্বোচ্চ কত দাম দেবেন (বিক্রিতে সর্বনিম্ন কত নেবেন) তা ঠিক করেন। মার্কেট: এখনকার সেরা দামে লেনদেন হয়।",
     best_seller: "এখনকার সেরা বিক্রেতা", best_buyer: "এখনকার সেরা ক্রেতা", none_side: "নেই", allowed: "অনুমোদিত",
-    fee_incl: "কমিশনসহ", you_pay: "আনুমানিক খরচ", you_get: "আনুমানিক পাবেন", available: "ব্যবহারযোগ্য", avail_sh: "আপনার আছে",
+    fee_incl: "কমিশনসহ", off_tick: "দাম এই ধাপে দিতে হবে:", you_pay: "আনুমানিক খরচ", you_get: "আনুমানিক পাবেন", available: "ব্যবহারযোগ্য", avail_sh: "আপনার আছে",
     risk_t: "RACD ঝুঁকি স্কোর", routine: "সাধারণ", escalated: "উচ্চ ঝুঁকি", needs: "লাগবে", approvals: "অনুমোদন", of: "এর মধ্যে", not3: "নয়",
     risk_routine: "স্বাভাবিক আকারের, স্বাভাবিক দামের অর্ডার: ৪টির মধ্যে ৩টি ভ্যালিডেটরের অনুমোদন লাগবে।",
     risk_esc: "বড় বা অস্বাভাবিক অর্ডার: ৪টি ভ্যালিডেটরের সবার অনুমোদন লাগবে।",
@@ -775,14 +775,19 @@ function setLang(l) { S.lang = l; if (l === "bn") setFlag("bangla"); localStorag
 /* ───────── numbers ───────── */
 const MK = () => S.info.markets[S.market];
 function money(m, n) { const f = S.info.markets[m].fmt; return f.prefix + (n / f.div).toLocaleString(undefined, { minimumFractionDigits: f.dec, maximumFractionDigits: f.dec }) + f.suffix; }
-function px(m, n) { return fmt(n) + S.info.markets[m].fmt.price_suffix; }
+function px(m, n) { const f = S.info.markets[m].fmt; return (n / f.price_div).toLocaleString(undefined, { minimumFractionDigits: f.price_dec, maximumFractionDigits: f.price_dec }) + f.price_suffix; }
+/* B-14c: prices are kept in the contract's unit (poisha on the DSE); these convert to and from what a person types */
+const toPx = (m, n) => n / S.info.markets[m].fmt.price_div;
+const fromPx = (m, v) => Math.round(+v * S.info.markets[m].fmt.price_div);
+const tickOf = m => (S.info.markets[m].tick || 1) / S.info.markets[m].fmt.price_div;
 /* investor screens: Tk with Bangladeshi grouping (2,45,300), Bangla digits in Bangla mode; pounds for the LSE */
 function cash$(m, n, dec) {
   const f = S.info.markets[m].fmt, v = n / f.div;
-  if (m === "DSE") return (S.lang === "bn" ? "৳" : "Tk ") + v.toLocaleString(loc(), { maximumFractionDigits: dec ?? 0 });
+  const d = dec ?? (Number.isInteger(v) ? 0 : 2);
+  if (m === "DSE") return (S.lang === "bn" ? "৳" : "Tk ") + v.toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
   return "£" + v.toLocaleString(S.lang === "bn" ? "bn-BD" : "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-function price$(m, n) { return m === "DSE" ? cash$(m, n) : num(n) + "p"; }
+function price$(m, n) { return m === "DSE" ? cash$(m, n, 2) : num(n) + "p"; }
 function num(n) { return Number(n).toLocaleString(loc()); }
 function pct(c) { return (c > 0 ? "+" : "") + Number(c).toLocaleString(loc(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%"; }
 function pcHTML(c) { return `<span class="pc ${c > 0 ? "up" : c < 0 ? "dn" : "fl"} ${c > 0 ? "up" : c < 0 ? "dn" : ""}">${c > 0 ? "▲" : c < 0 ? "▼" : ""} ${pct(Math.abs(c)).replace("+", "")}</span>`; }
@@ -1401,7 +1406,7 @@ function mountTrade() {
       <div class="seg sm" id="otype" style="max-width:260px"><button class="${S.otype === "LIMIT" ? "on" : ""}" data-o="LIMIT">${t("limit")}</button><button class="${S.otype === "MARKET" ? "on" : ""}" data-o="MARKET">${t("market_o")}</button></div>
       <div class="row2" style="margin-bottom:8px">
         <div class="f" id="f-qty"><small>${t("quantity")}</small><input id="qty" type="number" inputmode="numeric" min="1" value="${esc(S.form.qty)}"></div>
-        <div class="f" id="f-px"><small>${S.otype === "MARKET" ? t("market_o") : t("limit")} (${esc(cfg.currency === "GBX" ? "p" : "Tk")})<button class="help" id="hLim" type="button">?</button></small><input id="px" type="number" inputmode="numeric" min="1" value="${S.otype === "MARKET" ? "" : esc(S.form.price)}" ${S.otype === "MARKET" ? "disabled placeholder=\"best\"" : ""}></div>
+        <div class="f" id="f-px"><small>${S.otype === "MARKET" ? t("market_o") : t("limit")} (${esc(cfg.currency === "GBX" ? "p" : "Tk")})<button class="help" id="hLim" type="button">?</button></small><input id="px" type="number" inputmode="decimal" min="${tickOf(S.market)}" step="${tickOf(S.market)}" value="${S.otype === "MARKET" ? "" : toPx(S.market, S.form.price)}" ${S.otype === "MARKET" ? "disabled placeholder=\"best\"" : ""}></div>
       </div>
       <div class="hint" id="hint"></div><div id="cost"></div><div id="risk"></div><div id="warn"></div>
       <button class="btn ${S.side === "BUY" ? "buy" : "sell"}" id="go">${I.key} ${t("sign_submit")}</button>
@@ -1412,7 +1417,7 @@ function mountTrade() {
   $$("#otype button").forEach(b => b.onclick = () => { S.otype = b.dataset.o; mountTrade(); });
   $("#tk").onchange = () => { S.tk[S.market] = $("#tk").value; S.form.ticker = $("#tk").value; S.form.price = defaultPrice($("#tk").value); mountTrade(); };
   $("#qty").oninput = () => { S.form.qty = $("#qty").value; syncTrade(); };
-  if (S.otype === "LIMIT") $("#px").oninput = () => { S.form.price = $("#px").value; syncTrade(); };
+  if (S.otype === "LIMIT") $("#px").oninput = () => { S.form.price = fromPx(S.market, $("#px").value); syncTrade(); };
   $("#hLim").onclick = () => toast(t("limit_help"));
   $("#go").onclick = submitOrder;
   if (innerWidth >= 760) setTimeout(() => refreshTradeSide(selTicker()), 0);
@@ -1425,7 +1430,7 @@ function mountTrade() {
 function syncTrade() {
   if (!$("#risk")) return;
   const cfg = MK(), m = S.market, tk = $("#tk").value, q = Math.floor(+$("#qty").value), mkt = S.otype === "MARKET";
-  const x = cfg.tickers[tk], p = mkt ? (S.side === "BUY" ? x.hi : x.lo) : Math.floor(+$("#px").value);
+  const x = cfg.tickers[tk], p = mkt ? (S.side === "BUY" ? x.hi : x.lo) : fromPx(m, $("#px").value);
   const best = expectPrice(tk, S.side), pfm = S.portfolios && S.portfolios[m];
   $("#hint").innerHTML = `${S.side === "BUY" ? t("best_seller") : t("best_buyer")}: <b>${best != null ? price$(m, best) : t("none_side")}</b> · ${t("ref")} ${price$(m, x.ref)} · ${t("allowed")} ${price$(m, x.lo)}–${price$(m, x.hi)}`;
   let warn = "", block = !S.key;
@@ -1439,7 +1444,8 @@ function syncTrade() {
     <div class="meter"><div class="thr"></div><div class="pin" style="left:${pin}%"></div></div>
     <div class="msg">${needQ(r.esc, qn, n)}</div>
     <div class="sub" style="margin-top:3px">${r.esc ? t("risk_esc") : t("risk_routine")}</div></div>`;
-  if (r.out && !mkt) { warn = `<div class="warnbox">${t("out_band")}</div>`; block = true; }
+  if (!mkt && p % (cfg.tick || 1)) { warn = `<div class="warnbox">${t("off_tick")} ${price$(m, cfg.tick)}</div>`; block = true; }
+  else if (r.out && !mkt) { warn = `<div class="warnbox">${t("out_band")}</div>`; block = true; }
   else if (r.big) { warn = `<div class="warnbox">${t("too_big")}</div>`; block = true; }
   else if (mkt && best == null) { warn = `<div class="warnbox soft">${t("no_side_mkt")}</div>`; }
   else if (have != null && S.side === "BUY" && (mkt ? q * x.hi + feeOf(q * x.hi) : net) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
@@ -1457,7 +1463,7 @@ async function submitOrder() {
   const b = $("#go"); b.dataset.sending = "1"; busy(b, true);
   try {
     const cfg = MK(), tk = $("#tk").value, q = Math.floor(+$("#qty").value);
-    const price = S.otype === "LIMIT" ? Math.floor(+$("#px").value) : (S.side === "BUY" ? cfg.tickers[tk].hi : cfg.tickers[tk].lo);
+    const price = S.otype === "LIMIT" ? fromPx(S.market, $("#px").value) : (S.side === "BUY" ? cfg.tickers[tk].hi : cfg.tickers[tk].lo);
     if (!S.key) throw new Error(t("nokey_trade"));
     const order = { trader: S.me.user.wallet, ticker: tk, qty: q, price, side: S.side, otype: S.otype, nonce: BXSign.randomNonce(), expiry: Math.floor(Date.now() / 1000) + 1800 };
     const sig = BXSign.sign(S.key, BXSign.orderDigest(domainOf(S.market), order));      // signed here; only the signature leaves the device
@@ -1480,7 +1486,7 @@ function refreshTradeSide(tk) {
       <div class="sec"><b>${t("order_book")}</b><span>${t("tap_price")}</span></div><div class="card"><div class="book bookc" id="tbk"></div></div>
       <div class="sec"><b>${t("recent")}</b></div><div class="card" id="ttr"></div>`;
     $$("#tside [data-tr]").forEach(b => b.onclick = () => { S.histRange = b.dataset.tr; refreshTradeSide(tk); });
-    $("#tbk").onclick = e => { const lv = e.target.closest("[data-px]"); if (!lv || S.otype !== "LIMIT") return; S.form.price = +lv.dataset.px; $("#px").value = lv.dataset.px; syncTrade(); };
+    $("#tbk").onclick = e => { const lv = e.target.closest("[data-px]"); if (!lv || S.otype !== "LIMIT") return; S.form.price = +lv.dataset.px; $("#px").value = toPx(S.market, +lv.dataset.px); syncTrade(); };
     if (!(m + ":" + tk in S.hist)) loadHist(m, tk).then(() => { if (S.itab === "trade" && $("#tside")) refreshTradeSide(selTicker()); });
   }
   const sn = snap(), v = sn && sn.tickers[tk], last = v ? v.last : x.ref, chg = v ? v.chg : 0;
@@ -1683,11 +1689,11 @@ function changeSheet(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return;
   openSheet(`<div class="sec"><b>${t("change")} · ${esc(o.id)}</b><span>${esc(o.side)} ${esc(o.ticker)}</span></div>
     <label>${t("new_qty")}</label><input id="cq" type="number" min="1" step="1" value="${o.qty - o.filled}">
-    <label>${t("new_price")}</label><input id="cp" type="number" min="1" step="1" value="${o.price}">
+    <label>${t("new_price")}</label><input id="cp" type="number" inputmode="decimal" min="${tickOf(o.market)}" step="${tickOf(o.market)}" value="${toPx(o.market, o.price)}">
     <div class="sub" style="margin:8px 0">${t("change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
   $("#cgo").onclick = async () => {
     const b = $("#cgo"); busy(b, true);
-    try { await changeOrder(id, Math.floor(+$("#cq").value), Math.floor(+$("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }
+    try { await changeOrder(id, Math.floor(+$("#cq").value), fromPx(o.market, $("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }
     catch (e) { toast(e.message); busy(b, false); }
   };
 }
@@ -2266,7 +2272,7 @@ const ROAD = {
   "Built (works now)": ["Orders signed on the investor's own device (EIP-712); the contract checks the signature", "Four edge validators; the contract recovers and counts their signatures itself", "Risk rule computed by the contract: 3 of 4 signatures for routine orders, 4 of 4 for risky ones", "A risky order one signature short is held for a human reviewer instead of being lost", "Cash and shares locked at order entry, so every matched trade settles", "Price band enforced by the contract; size limit and restricted list enforced at the edge", "Independent audit from the ledger: signatures, quorums, price-time priority, balances, anchors", "Nine attack tests that the contract refuses", "Two simulated exchanges (DSE and LSE); limit and market orders; cancel with the investor's signature", "Live prices, depth and trade tape; sign-up, OTP, identity step and broker approval (simulated)", "Benchmark with fault injection and an energy proxy", "Any EVM chain through configuration; mobile-friendly and installable",
     "v2.1: phone-first investor app in English and Bangla, with a guided first trade", "v2.1: market explorer with stock pages, charts, order book and a watchlist",
     "v2.1: practice wallet: add money, and withdrawals signed on the investor's phone and re-checked by the contract and the audit"],
-  "Demo only (simulated)": ["Reference prices are illustrative, not live market data", "The four validators run on one computer, not at four sites", "Demo accounts use published test keys; a real key belongs in a phone's secure hardware", "Identity checks are format checks; the OTP is shown on screen", "One gateway matches orders and relays transactions (its matching is audited, not yet decentralised)", "The local chain has one node; a real deployment needs four or more", "Orders are accepted at any time; prices are whole numbers", "Payments (bKash, Nagad, Rocket, bank, card) are simulated; no money moves", "The 30-day price charts are illustrative, not real history"],
+  "Demo only (simulated)": ["Reference prices are illustrative, not live market data", "The four validators run on one computer, not at four sites", "Demo accounts use published test keys; a real key belongs in a phone's secure hardware", "Identity checks are format checks; the OTP is shown on screen", "One gateway matches orders and relays transactions (its matching is audited, not yet decentralised)", "The local chain has one node; a real deployment needs four or more", "Orders are accepted at any time unless trading hours are turned on", "Payments (bKash, Nagad, Rocket, bank, card) are simulated; no money moves", "The 30-day price charts are illustrative, not real history"],
   "Upcoming (not built)": ["Short netting windows, to cut the cash that instant settlement locks up", "Fair ordering, so that a gateway cannot reorder or front-run orders", "Gateway fail-over and validators at separate sites", "A four-validator QBFT ledger and a public test network run", "Energy measured in joules on real edge hardware", "Opening and closing auctions; stop orders", "Licensed live market data and price alerts", "Real bKash, Nagad and bank payment gateways; biometric login; IPO applications", "Privacy for order details"],
 };
 function mountRoadmap() {
@@ -2278,9 +2284,9 @@ const TOUR = [
   { t: "Welcome", x: "In " + BRAND.name + " (BlockExDSE v2.2) nobody acts alone. You sign each order on your own device, four edge validators check it, and the settlement contract verifies every signature before it locks funds and settles. This tour takes about five minutes. Everything is simulated.", go: null },
   { t: "1. Create an account", x: "Sign up, enter the demo code shown on screen, then submit an ID number (10 digits, any). At that step your browser creates your signing key. It never leaves the device.", go: ["Open sign-up", async () => { await logoutQuiet(); S.tab = "up"; route(); $("#tour").style.display = "none"; }] },
   { t: "2. Broker approves", x: "A broker approves the request. The address of the key you created is written into both exchange contracts as KYC-verified, with starting cash in each currency.", go: ["Sign in as Broker", () => demoLogin("Broker", "requests")] },
-  { t: "3. Alice sells on the DSE", x: "Alice signs a limit sell for 100 GP at 300 BDT. Three of four validators sign it. The contract checks her signature and theirs, locks her shares, and the order rests on the book.", go: ["Sign in as Alice, prefill", () => demoLogin("Alice", "trade", { market: "DSE", side: "SELL", otype: "LIMIT", ticker: "GP", qty: 100, price: 300 })] },
+  { t: "3. Alice sells on the DSE", x: "Alice signs a limit sell for 100 GP at 300 BDT. Three of four validators sign it. The contract checks her signature and theirs, locks her shares, and the order rests on the book.", go: ["Sign in as Alice, prefill", () => demoLogin("Alice", "trade", { market: "DSE", side: "SELL", otype: "LIMIT", ticker: "GP", qty: 100, price: 30000 })] },
   { t: "4. Bob sends a market order", x: "Bob buys 60 GP at the market. It takes the best price on the book (300) and settles in one transaction. The receipt shows the transaction and the anchored record hash.", go: ["Sign in as Bob, prefill", () => demoLogin("Bob", "trade", { market: "DSE", side: "BUY", otype: "MARKET", ticker: "GP", qty: 60 })] },
-  { t: "5. A risky order", x: "Bob bids 320 for GP, more than half-way to the edge of the price band. The contract itself scores this order as ESCALATED, so all four validators must sign it.", go: ["Bob bids 320, prefill", () => demoLogin("Bob", "trade", { market: "DSE", side: "BUY", otype: "LIMIT", ticker: "GP", qty: 5, price: 320 })] },
+  { t: "5. A risky order", x: "Bob bids 320 for GP, more than half-way to the edge of the price band. The contract itself scores this order as ESCALATED, so all four validators must sign it.", go: ["Bob bids 320, prefill", () => demoLogin("Bob", "trade", { market: "DSE", side: "BUY", otype: "LIMIT", ticker: "GP", qty: 5, price: 32000 })] },
   { t: "6. Break a validator", x: "As admin, open Market and make validator 3 faulty. A routine order still passes with 3 of 4. Repeat the risky order: it is now held, not lost.", go: ["Sign in as Admin", () => demoLogin("Admin", "market")] },
   { t: "7. A person decides", x: "Open Review as broker and approve, then sign in as admin and approve too. The contract accepts the two reviewers together in place of one validator, and only for a risky order.", go: ["Sign in as Broker, open Review", () => demoLogin("Broker", "review")] },
   { t: "8. Proof", x: "Open Proof as admin. Run the audit, then the nine attack tests. Each attack is refused by the contract, even when all the validator keys are used against it.", go: ["Sign in as Admin, open Proof", () => demoLogin("Admin", "proof")] },

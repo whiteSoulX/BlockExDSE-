@@ -34,20 +34,20 @@ check("price history: illustrative series ends at the reference price", s == 200
 
 # ── add money ──
 before = cash(alice)
-s, j = call("/api/wallet/deposit", {"market": "DSE", "amount": 25_000, "method": "bkash"}, token=alice)
-check("add money: on-chain cash goes up by the amount", s == 200 and cash(alice) == before + 25_000 and j["entry"]["tx"].startswith("0x"), j.get("entry", {}).get("id"))
-s, _ = call("/api/wallet/deposit", {"market": "DSE", "amount": 10, "method": "bkash"}, token=alice)
-s2, _ = call("/api/wallet/deposit", {"market": "DSE", "amount": 5_000, "method": "paypal"}, token=alice)
+s, j = call("/api/wallet/deposit", {"market": "DSE", "amount": 2_500_000, "method": "bkash"}, token=alice)
+check("add money: on-chain cash goes up by the amount", s == 200 and cash(alice) == before + 2_500_000 and j["entry"]["tx"].startswith("0x"), j.get("entry", {}).get("id"))
+s, _ = call("/api/wallet/deposit", {"market": "DSE", "amount": 1_000, "method": "bkash"}, token=alice)
+s2, _ = call("/api/wallet/deposit", {"market": "DSE", "amount": 500_000, "method": "paypal"}, token=alice)
 check("add money: amount below the minimum and unknown method refused", s == 400 and s2 == 400)
-s, _ = call("/api/wallet/deposit", {"market": "DSE", "amount": 5_000, "method": "bkash"})
+s, _ = call("/api/wallet/deposit", {"market": "DSE", "amount": 500_000, "method": "bkash"})
 check("add money: needs a signed-in investor", s == 401)
 
 # ── withdraw (signed on the investor's device) ──
 key = KEYS[alice]
 before = cash(alice)
-body = signed_withdraw(key, addr, 7_000)
+body = signed_withdraw(key, addr, 700_000)
 s, j = call("/api/wallet/withdraw", body, token=alice)
-check("withdraw: signed by the owner, cash goes down", s == 200 and cash(alice) == before - 7_000, j.get("entry", {}).get("tx"))
+check("withdraw: signed by the owner, cash goes down", s == 200 and cash(alice) == before - 700_000, j.get("entry", {}).get("tx"))
 s, j = call("/api/wallet/withdraw", body, token=alice)
 check("withdraw: the same signed request cannot be replayed", s == 400, j.get("detail"))
 other_key = os.urandom(32).hex()

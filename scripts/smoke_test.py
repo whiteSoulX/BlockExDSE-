@@ -13,7 +13,7 @@ check("shares are locked while the order rests", me(alice)["locked_shares"]["GP"
 o2 = submit(bob, "GP", "BUY", 60, 305)
 t = o2["trades"][0] if o2.get("trades") else {}
 check("buy matches + settles", o2["status"] == "settled" and t, f"price={t.get('price')} tx={t.get('tx', '')[:12]}")
-check("resting price priority, price improvement refunded", t.get("price") == 300 and me(bob)["locked_cash"] == 0)
+check("resting price priority, price improvement refunded", t.get("price") == 30000 and me(bob)["locked_cash"] == 0)
 check("hash anchored", str(t.get("anchor_tx", "")).startswith("0x"))
 o3 = submit(bob, "GP", "BUY", 40, 300)
 _, o1b = call(f"/api/orders/{o1['id']}", token=alice)

@@ -6,8 +6,8 @@ DSE facts used (EFG Hermes DSE market page, Midway Securities, tradinghours.com)
 LSE facts used (London Stock Exchange SETS descriptions): order book with price-time priority, opening auction
 07:50-08:00, continuous 08:00-16:30, closing auction 16:30-16:35 London time, prices quoted in pence.
 
-Everything else is a SIMULATION PARAMETER: reference prices are illustrative (not live), prices are whole numbers (no
-decimal ticks), and the LSE +/-10% band is a stand-in for its price-monitoring auctions. Check real rules before quoting.
+The DSE contract keeps money in poisha (1 taka = 100), so that prices can move in steps of 0.10 taka. LSE money is
+in pence. Everything else is a SIMULATION PARAMETER: reference prices are illustrative (not live), and the LSE +/-10% band is a stand-in for its price-monitoring auctions. Check real rules before quoting.
 """
 
 DSE_SLABS = [(200, 0.10), (500, 0.0875), (1000, 0.075), (2000, 0.0625), (5000, 0.05)]   # (up to price, band)
@@ -16,8 +16,8 @@ DSE_SLABS = [(200, 0.10), (500, 0.0875), (1000, 0.075), (2000, 0.0625), (5000, 0
 def band(cfg, ref):
     """Allowed one-day price move around the reference price, as a fraction."""
     if cfg["band"] == "slab":
-        for upto, b in DSE_SLABS:
-            if ref <= upto:
+        for upto, b in DSE_SLABS:                      # the slabs are in taka
+            if ref <= upto * cfg["fmt"]["price_div"]:
                 return b
         return 0.0375
     return float(cfg["band"])
@@ -35,8 +35,8 @@ MARKETS = {
         "code": "DSE", "name": "Dhaka Stock Exchange", "country": "Bangladesh", "currency": "BDT",
         "hours": "Sun to Thu, 10:00 to 14:20 continuous (post-trade to 14:30), Dhaka time",
         "model": "Continuous order book, price-time priority; circuit-breaker bands by price slab",
-        "band": "slab", "tick_note": "Real tick is 0.10 BDT; the prototype uses whole taka",
-        "fmt": {"div": 1, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 0},
+        "band": "slab", "tick_note": "Prices move in steps of 0.10 BDT", "tick": 10,          # 10 poisha
+        "fmt": {"div": 100, "price_div": 100, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 2, "price_dec": 2},
         "risk_notional": 500_000, "max_qty": 10_000,     # max_qty: "fat finger" cap, checked only at the edge
         "risk_window": 600,      # seconds: a trader's order value over this window counts towards the risk score
         # B-14: commission in basis points on each side of a trade (40 = 0.40%); 0 turns it off. Fixed at deployment.
@@ -67,7 +67,7 @@ MARKETS = {
         "hours": "Mon to Fri, opening auction 07:50, continuous 08:00 to 16:30, closing auction to 16:35, London time",
         "model": "SETS order book, price-time priority; auctions open and close the day",
         "band": 0.10, "tick_note": "Prices in pence (GBX). Simulated +/-10% guard stands in for price-monitoring auctions",
-        "fmt": {"div": 100, "prefix": "£", "suffix": "", "price_suffix": "p", "dec": 2},
+        "fmt": {"div": 100, "price_div": 1, "prefix": "£", "suffix": "", "price_suffix": "p", "dec": 2, "price_dec": 0},
         "risk_notional": 20_000_000, "max_qty": 10_000,    # risk_notional in pence, i.e. 200,000 GBP
         "risk_window": 600,
         "demo_cash": 50_000_000, "demo_shares": 500, "new_cash": 10_000_000, "new_shares": 100,
@@ -87,11 +87,20 @@ MARKETS = {
 MARKETS["BNC"] = {
     "code": "BNC", "name": "Benchmark market", "country": "-", "currency": "BDT", "hidden": True,
     "hours": "n/a", "model": "Benchmark only", "band": "slab", "tick_note": "",
-    "fmt": {"div": 1, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 0},
+    "fmt": {"div": 1, "price_div": 1, "prefix": "", "suffix": " BDT", "price_suffix": "", "dec": 0, "price_dec": 0},
     "risk_notional": 500_000, "max_qty": 1_000, "demo_cash": 10 ** 15, "demo_shares": 10 ** 9, "new_cash": 0, "new_shares": 0,
     "restricted": ["Grace"],                               # KYC-registered, then frozen by compliance: only the edge knows
     "tickers": {"B1": {"name": "Bench one", "ref": 300}, "B2": {"name": "Bench two", "ref": 50}},
 }
+
+# B-14c: the DSE amounts above are written in taka; turn them into poisha, the unit the contract keeps.
+_dse = MARKETS["DSE"]
+for _k in ("risk_notional", "demo_cash", "new_cash"):
+    _dse[_k] *= 100
+for _k in ("min", "max"):
+    _dse["wallet"][_k] *= 100
+for _t in _dse["tickers"].values():
+    _t["ref"] *= 100
 
 CHAIN_NAMES = {31337: "Hardhat local test chain", 1337: "Local test chain", 11155111: "Ethereum Sepolia testnet",
                80002: "Polygon Amoy testnet", 84532: "Base Sepolia testnet", 421614: "Arbitrum Sepolia testnet",

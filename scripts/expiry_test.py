@@ -5,7 +5,7 @@ from _client import Checker, call, cancel, login, submit
 
 check = Checker()
 alice, bob = login("alice@blockexdse.demo"), login("bob@blockexdse.demo")
-price = call("/api/info")[1]["markets"]["DSE"]["tickers"]["BRACBANK"]["lo"]
+price = call("/api/info")[1]["markets"]["DSE"]["tickers"]["BRACBANK"]["lo"] / 100     # taka
 
 sell = submit(alice, "BRACBANK", "SELL", 2, price, ttl=5)
 check("a short-lived sell order rests on the book", sell["status"] == "open", sell.get("status"))

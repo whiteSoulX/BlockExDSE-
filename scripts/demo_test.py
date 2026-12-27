@@ -58,7 +58,7 @@ check("notice board shows the new player by first name only", any(n["kind"] == "
 # ── a quick account trades like any other account ──
 s, qb, _, _ = quick("Rafi Ahmed")
 tok_b = qb["token"]
-lo, hi = dse["tickers"]["GP"]["lo"], dse["tickers"]["GP"]["hi"]
+lo, hi = dse["tickers"]["GP"]["lo"] / 100, dse["tickers"]["GP"]["hi"] / 100     # taka
 for _ in range(5):                                              # sell at the top of the band until an ask rests on the book
     oa = submit(tok_a, "GP", "SELL", 2, hi)                     # (earlier runs may have left bids there, which fill first)
     if oa.get("status") in ("open", "partial"):

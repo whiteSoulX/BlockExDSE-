@@ -9,8 +9,9 @@ bps = info["fee_bps"]
 quiet = call("/api/market/DSE")[1]["tickers"]
 ticker = next(t for t in reversed(list(info["tickers"])) if not quiet[t]["bids"] and not quiet[t]["asks"])
 price = info["tickers"][ticker]["lo"]
-qty = 10_000 // price + 1
-value = qty * price
+qty = 1_000_000 // price + 1            # at least Tk 10,000
+value = qty * price                      # in poisha, like the balances
+price /= 100                             # taka, as orders are typed
 fee = value * bps // 10000
 
 
