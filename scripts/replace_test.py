@@ -4,7 +4,7 @@ from _client import KEYS, S, Checker, call, cancel, login, market_info, sign_ord
 check = Checker()
 alice, bob = login("alice@blockexdse.demo"), login("bob@blockexdse.demo")
 tk = market_info("DSE")["tickers"]["BATBC"]
-lo = tk["lo"]
+lo = tk["lo"] / 100                      # taka
 
 
 def get(oid):
@@ -12,7 +12,7 @@ def get(oid):
 
 
 def change(old, qty, price, token=alice, side="SELL"):
-    o = sign_order(KEYS[token], "DSE", wallet_of(token), "BATBC", side, qty, price)
+    o = sign_order(KEYS[token], "DSE", wallet_of(token), "BATBC", side, qty, round(price * 100))
     dom = bytes.fromhex(market_info("DSE")["domain"][2:])
     body = {k: o[k] for k in ("market", "ticker", "qty", "price", "side", "otype", "expiry", "sig")}
     body |= {"nonce": str(o["nonce"]), "cancel_sig": S.hx(S.sign(KEYS[token], S.cancel_digest(dom, old["chain_id"])))}
@@ -30,11 +30,11 @@ s, bad = change(first, 10 ** 6, lo + 1)
 check("a change that breaks a rule is refused", bad["status"] == "rejected", bad.get("error"))
 check("and the old order is still open", get(first["id"])["status"] == "open")
 s, second = change(first, 3, lo)
-check("the order is changed", s == 200 and second["status"] == "open" and second["price"] == lo and second["qty"] == 3, second.get("error"))
+check("the order is changed", s == 200 and second["status"] == "open" and second["price"] == round(lo * 100) and second["qty"] == 3, second.get("error"))
 old = get(first["id"])
 check("the old order is cancelled", old["status"] == "cancelled" and old.get("replaced_by") == second["id"], old.get("status"))
 buy = submit(bob, "BATBC", "BUY", 3, lo)
-check("the new order trades at the new price", buy["status"] == "settled" and buy["trades"][0]["price"] == lo, buy.get("status"))
+check("the new order trades at the new price", buy["status"] == "settled" and buy["trades"][0]["price"] == round(lo * 100), buy.get("status"))
 if buy["status"] == "open":
     cancel(bob, buy["id"])
 s, rep = call("/api/audit/DSE", token=alice)

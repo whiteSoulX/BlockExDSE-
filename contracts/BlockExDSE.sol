@@ -66,6 +66,7 @@ contract BlockExDSE {
     mapping(address => uint256) public lockedCash;
     uint256 public feeBps;                               // B-14: commission in basis points, paid by buyer and seller
     uint256 public feesCollected;
+    uint256 public tickSize;                             // B-14c: prices must be a multiple of this (0 = any whole number)
     mapping(address => mapping(bytes32 => uint256)) public holdings;
     mapping(address => mapping(bytes32 => uint256)) public lockedShares;
     mapping(address => mapping(uint256 => bool)) public usedNonce;
@@ -111,6 +112,10 @@ contract BlockExDSE {
         require(orderCount == 0, "fee is fixed once orders exist");
         require(v <= 200, "fee too high");
         feeBps = v;
+    }
+    function setTickSize(uint256 v) external onlyAdmin {
+        require(orderCount == 0, "tick is fixed once orders exist");
+        tickSize = v;
     }
     /// Rounded down. Rounding down also guarantees that partial fills never need more than was locked.
     function fee(uint256 value) public view returns (uint256) { return value * feeBps / 10000; }
@@ -333,6 +338,7 @@ contract BlockExDSE {
         TickerCfg memory t = tickers[o.ticker];
         require(t.ref > 0, "unknown ticker");
         require(o.price * 10000 >= t.ref * (10000 - t.bandBps) && o.price * 10000 <= t.ref * (10000 + t.bandBps), "price outside band");
+        require(tickSize < 2 || o.price % tickSize == 0, "price not on tick");
         tier = traderRiskScore(o.trader, o.ticker, o.qty, o.price, o.otype) >= 5000 ? 1 : 0;
         if (tier == 1) require(votes >= quorumStd && votes + (comp ? 1 : 0) >= quorumEsc, "quorum not reached for escalated order");
         else require(votes >= quorumStd, "quorum not reached");

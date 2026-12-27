@@ -347,6 +347,15 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Price step", function () {
+    it("refuses a price that is not on the step, and the step cannot change once orders exist", async function () {
+      await contract.setTickSize(10n);
+      await expect((await placeSingle(buyer, [v1, v2, v3], { qty: 1n, price: 305n, side: 0 })).txPromise).to.be.revertedWith("price not on tick");
+      await (await placeSingle(buyer, [v1, v2, v3], { qty: 1n, price: 300n, side: 0 })).txPromise;
+      await expect(contract.setTickSize(1n)).to.be.revertedWith("tick is fixed once orders exist");
+    });
+  });
+
   describe("Commission", function () {
     it("charges both sides, keeps nothing locked after partial fills, and returns it on cancel", async function () {
       await expect(contract.setFeeBps(201n)).to.be.revertedWith("fee too high");

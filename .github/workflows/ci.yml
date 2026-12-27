@@ -69,6 +69,9 @@ jobs:
       - name: Trading hours and holidays
         run: .venv/bin/python scripts/hours_test.py
 
+      - name: Price step
+        run: .venv/bin/python scripts/tick_test.py
+
       - name: Commission
         run: .venv/bin/python scripts/fees_test.py
 

@@ -3,7 +3,7 @@ from _client import Checker, call, cancel, login, submit
 
 check = Checker()
 carol = login("carol@blockexdse.demo")
-ref = call("/api/info")[1]["markets"]["DSE"]["tickers"]["BATBC"]["ref"]
+ref = call("/api/info")[1]["markets"]["DSE"]["tickers"]["BATBC"]["ref"] / 100   # taka
 
 orders = [submit(carol, "BATBC", "BUY", 700, ref) for _ in range(2)]
 need = [(o.get("risk") or {}).get("required") for o in orders]

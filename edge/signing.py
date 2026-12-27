@@ -132,13 +132,14 @@ def in_band(ref: int, band_bps: int, price: int) -> bool:
     return ref * (10000 - band_bps) <= price * 10000 <= ref * (10000 + band_bps)
 
 
-def band_limits(ref: int, band_bps: int) -> tuple:
-    """Lowest and highest whole price inside the band."""
-    return max(1, -(-ref * (10000 - band_bps) // 10000)), ref * (10000 + band_bps) // 10000
+def band_limits(ref: int, band_bps: int, tick: int = 1) -> tuple:
+    """Lowest and highest price inside the band that is also on the price step."""
+    low = -(-ref * (10000 - band_bps) // (10000 * tick)) * tick
+    return max(tick, low), ref * (10000 + band_bps) // (10000 * tick) * tick
 
 
-def protective_price(ref: int, band_bps: int, side: str) -> int:
-    lo, hi = band_limits(ref, band_bps)
+def protective_price(ref: int, band_bps: int, side: str, tick: int = 1) -> int:
+    lo, hi = band_limits(ref, band_bps, tick)
     return hi if side == "BUY" else lo
 
 

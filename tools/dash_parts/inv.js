@@ -480,7 +480,7 @@ function mountTrade() {
       <div class="seg sm" id="otype" style="max-width:260px"><button class="${S.otype === "LIMIT" ? "on" : ""}" data-o="LIMIT">${t("limit")}</button><button class="${S.otype === "MARKET" ? "on" : ""}" data-o="MARKET">${t("market_o")}</button></div>
       <div class="row2" style="margin-bottom:8px">
         <div class="f" id="f-qty"><small>${t("quantity")}</small><input id="qty" type="number" inputmode="numeric" min="1" value="${esc(S.form.qty)}"></div>
-        <div class="f" id="f-px"><small>${S.otype === "MARKET" ? t("market_o") : t("limit")} (${esc(cfg.currency === "GBX" ? "p" : "Tk")})<button class="help" id="hLim" type="button">?</button></small><input id="px" type="number" inputmode="numeric" min="1" value="${S.otype === "MARKET" ? "" : esc(S.form.price)}" ${S.otype === "MARKET" ? "disabled placeholder=\"best\"" : ""}></div>
+        <div class="f" id="f-px"><small>${S.otype === "MARKET" ? t("market_o") : t("limit")} (${esc(cfg.currency === "GBX" ? "p" : "Tk")})<button class="help" id="hLim" type="button">?</button></small><input id="px" type="number" inputmode="decimal" min="${tickOf(S.market)}" step="${tickOf(S.market)}" value="${S.otype === "MARKET" ? "" : toPx(S.market, S.form.price)}" ${S.otype === "MARKET" ? "disabled placeholder=\"best\"" : ""}></div>
       </div>
       <div class="hint" id="hint"></div><div id="cost"></div><div id="risk"></div><div id="warn"></div>
       <button class="btn ${S.side === "BUY" ? "buy" : "sell"}" id="go">${I.key} ${t("sign_submit")}</button>
@@ -491,7 +491,7 @@ function mountTrade() {
   $$("#otype button").forEach(b => b.onclick = () => { S.otype = b.dataset.o; mountTrade(); });
   $("#tk").onchange = () => { S.tk[S.market] = $("#tk").value; S.form.ticker = $("#tk").value; S.form.price = defaultPrice($("#tk").value); mountTrade(); };
   $("#qty").oninput = () => { S.form.qty = $("#qty").value; syncTrade(); };
-  if (S.otype === "LIMIT") $("#px").oninput = () => { S.form.price = $("#px").value; syncTrade(); };
+  if (S.otype === "LIMIT") $("#px").oninput = () => { S.form.price = fromPx(S.market, $("#px").value); syncTrade(); };
   $("#hLim").onclick = () => toast(t("limit_help"));
   $("#go").onclick = submitOrder;
   if (innerWidth >= 760) setTimeout(() => refreshTradeSide(selTicker()), 0);
@@ -504,7 +504,7 @@ function mountTrade() {
 function syncTrade() {
   if (!$("#risk")) return;
   const cfg = MK(), m = S.market, tk = $("#tk").value, q = Math.floor(+$("#qty").value), mkt = S.otype === "MARKET";
-  const x = cfg.tickers[tk], p = mkt ? (S.side === "BUY" ? x.hi : x.lo) : Math.floor(+$("#px").value);
+  const x = cfg.tickers[tk], p = mkt ? (S.side === "BUY" ? x.hi : x.lo) : fromPx(m, $("#px").value);
   const best = expectPrice(tk, S.side), pfm = S.portfolios && S.portfolios[m];
   $("#hint").innerHTML = `${S.side === "BUY" ? t("best_seller") : t("best_buyer")}: <b>${best != null ? price$(m, best) : t("none_side")}</b> · ${t("ref")} ${price$(m, x.ref)} · ${t("allowed")} ${price$(m, x.lo)}–${price$(m, x.hi)}`;
   let warn = "", block = !S.key;
@@ -518,7 +518,8 @@ function syncTrade() {
     <div class="meter"><div class="thr"></div><div class="pin" style="left:${pin}%"></div></div>
     <div class="msg">${needQ(r.esc, qn, n)}</div>
     <div class="sub" style="margin-top:3px">${r.esc ? t("risk_esc") : t("risk_routine")}</div></div>`;
-  if (r.out && !mkt) { warn = `<div class="warnbox">${t("out_band")}</div>`; block = true; }
+  if (!mkt && p % (cfg.tick || 1)) { warn = `<div class="warnbox">${t("off_tick")} ${price$(m, cfg.tick)}</div>`; block = true; }
+  else if (r.out && !mkt) { warn = `<div class="warnbox">${t("out_band")}</div>`; block = true; }
   else if (r.big) { warn = `<div class="warnbox">${t("too_big")}</div>`; block = true; }
   else if (mkt && best == null) { warn = `<div class="warnbox soft">${t("no_side_mkt")}</div>`; }
   else if (have != null && S.side === "BUY" && (mkt ? q * x.hi + feeOf(q * x.hi) : net) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
@@ -536,7 +537,7 @@ async function submitOrder() {
   const b = $("#go"); b.dataset.sending = "1"; busy(b, true);
   try {
     const cfg = MK(), tk = $("#tk").value, q = Math.floor(+$("#qty").value);
-    const price = S.otype === "LIMIT" ? Math.floor(+$("#px").value) : (S.side === "BUY" ? cfg.tickers[tk].hi : cfg.tickers[tk].lo);
+    const price = S.otype === "LIMIT" ? fromPx(S.market, $("#px").value) : (S.side === "BUY" ? cfg.tickers[tk].hi : cfg.tickers[tk].lo);
     if (!S.key) throw new Error(t("nokey_trade"));
     const order = { trader: S.me.user.wallet, ticker: tk, qty: q, price, side: S.side, otype: S.otype, nonce: BXSign.randomNonce(), expiry: Math.floor(Date.now() / 1000) + 1800 };
     const sig = BXSign.sign(S.key, BXSign.orderDigest(domainOf(S.market), order));      // signed here; only the signature leaves the device
@@ -559,7 +560,7 @@ function refreshTradeSide(tk) {
       <div class="sec"><b>${t("order_book")}</b><span>${t("tap_price")}</span></div><div class="card"><div class="book bookc" id="tbk"></div></div>
       <div class="sec"><b>${t("recent")}</b></div><div class="card" id="ttr"></div>`;
     $$("#tside [data-tr]").forEach(b => b.onclick = () => { S.histRange = b.dataset.tr; refreshTradeSide(tk); });
-    $("#tbk").onclick = e => { const lv = e.target.closest("[data-px]"); if (!lv || S.otype !== "LIMIT") return; S.form.price = +lv.dataset.px; $("#px").value = lv.dataset.px; syncTrade(); };
+    $("#tbk").onclick = e => { const lv = e.target.closest("[data-px]"); if (!lv || S.otype !== "LIMIT") return; S.form.price = +lv.dataset.px; $("#px").value = toPx(S.market, +lv.dataset.px); syncTrade(); };
     if (!(m + ":" + tk in S.hist)) loadHist(m, tk).then(() => { if (S.itab === "trade" && $("#tside")) refreshTradeSide(selTicker()); });
   }
   const sn = snap(), v = sn && sn.tickers[tk], last = v ? v.last : x.ref, chg = v ? v.chg : 0;
@@ -762,11 +763,11 @@ function changeSheet(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return;
   openSheet(`<div class="sec"><b>${t("change")} · ${esc(o.id)}</b><span>${esc(o.side)} ${esc(o.ticker)}</span></div>
     <label>${t("new_qty")}</label><input id="cq" type="number" min="1" step="1" value="${o.qty - o.filled}">
-    <label>${t("new_price")}</label><input id="cp" type="number" min="1" step="1" value="${o.price}">
+    <label>${t("new_price")}</label><input id="cp" type="number" inputmode="decimal" min="${tickOf(o.market)}" step="${tickOf(o.market)}" value="${toPx(o.market, o.price)}">
     <div class="sub" style="margin:8px 0">${t("change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
   $("#cgo").onclick = async () => {
     const b = $("#cgo"); busy(b, true);
-    try { await changeOrder(id, Math.floor(+$("#cq").value), Math.floor(+$("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }
+    try { await changeOrder(id, Math.floor(+$("#cq").value), fromPx(o.market, $("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }
     catch (e) { toast(e.message); busy(b, false); }
   };
 }

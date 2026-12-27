@@ -4,7 +4,7 @@ from _client import Checker, call, cancel, login, submit, wallet_of
 check = Checker()
 alice, bob = login("alice@blockexdse.demo"), login("bob@blockexdse.demo")
 broker = login("broker@blockexdse.demo", "Broker@123")
-price = call("/api/info")[1]["markets"]["DSE"]["tickers"]["BATBC"]["lo"]
+price = call("/api/info")[1]["markets"]["DSE"]["tickers"]["BATBC"]["lo"] / 100       # taka
 freeze = lambda token, on: call("/api/admin/freeze", {"address": wallet_of(alice), "frozen": on}, token=token)
 
 
