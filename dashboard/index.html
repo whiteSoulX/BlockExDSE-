@@ -537,7 +537,7 @@ const L = {
     new_order: "New order", checked_by: "checked by 4 edge validators", stock: "Stock", quantity: "Quantity", limit: "Limit", market_o: "Market",
     limit_help: "Limit: you choose the highest price you will pay (or the lowest you will accept when selling). Market: you take the best price available now.",
     best_seller: "Best seller now", best_buyer: "Best buyer now", none_side: "none", allowed: "Allowed",
-    you_pay: "You pay about", you_get: "You receive about", available: "Available", avail_sh: "You own",
+    fee_incl: "includes commission", you_pay: "You pay about", you_get: "You receive about", available: "Available", avail_sh: "You own",
     risk_t: "RACD risk score", routine: "Routine", escalated: "Escalated", needs: "needs", approvals: "approvals", of: "of", not3: "not",
     risk_routine: "Normal-size order near the usual price: 3 of 4 validators must approve.",
     risk_esc: "Large or unusual order: all 4 validators must approve.",
@@ -662,7 +662,7 @@ const L = {
     new_order: "নতুন অর্ডার", checked_by: "৪টি এজ ভ্যালিডেটর যাচাই করে", stock: "শেয়ার", quantity: "পরিমাণ", limit: "লিমিট", market_o: "মার্কেট",
     limit_help: "লিমিট: আপনি সর্বোচ্চ কত দাম দেবেন (বিক্রিতে সর্বনিম্ন কত নেবেন) তা ঠিক করেন। মার্কেট: এখনকার সেরা দামে লেনদেন হয়।",
     best_seller: "এখনকার সেরা বিক্রেতা", best_buyer: "এখনকার সেরা ক্রেতা", none_side: "নেই", allowed: "অনুমোদিত",
-    you_pay: "আনুমানিক খরচ", you_get: "আনুমানিক পাবেন", available: "ব্যবহারযোগ্য", avail_sh: "আপনার আছে",
+    fee_incl: "কমিশনসহ", you_pay: "আনুমানিক খরচ", you_get: "আনুমানিক পাবেন", available: "ব্যবহারযোগ্য", avail_sh: "আপনার আছে",
     risk_t: "RACD ঝুঁকি স্কোর", routine: "সাধারণ", escalated: "উচ্চ ঝুঁকি", needs: "লাগবে", approvals: "অনুমোদন", of: "এর মধ্যে", not3: "নয়",
     risk_routine: "স্বাভাবিক আকারের, স্বাভাবিক দামের অর্ডার: ৪টির মধ্যে ৩টি ভ্যালিডেটরের অনুমোদন লাগবে।",
     risk_esc: "বড় বা অস্বাভাবিক অর্ডার: ৪টি ভ্যালিডেটরের সবার অনুমোদন লাগবে।",
@@ -1432,7 +1432,8 @@ function syncTrade() {
   if (!(q > 0) || (!mkt && !(p > 0))) { block = true; $("#risk").innerHTML = ""; $("#cost").innerHTML = ""; $("#warn").innerHTML = ""; busy($("#go"), true); return; }
   const r = riskOf(tk, q, p, S.otype), estPx = mkt ? (best ?? x.ref) : p, total = q * estPx;
   const have = pfm ? (S.side === "BUY" ? pfm.cash : (pfm.shares[tk] || 0)) : null;
-  $("#cost").innerHTML = `<div class="cost"><span>${S.side === "BUY" ? t("you_pay") : t("you_get")}<br><b>${cash$(m, total)}</b></span><span style="text-align:right">${S.side === "BUY" ? t("available") : t("avail_sh")}<br><b>${have == null ? "…" : S.side === "BUY" ? cash$(m, have) : num(have) + " " + t("shares")}</b></span></div>`;
+  const bps = cfg.fee_bps || 0, feeOf = v => Math.floor(v * bps / 10000), net = S.side === "BUY" ? total + feeOf(total) : total - feeOf(total);
+  $("#cost").innerHTML = `<div class="cost"><span>${S.side === "BUY" ? t("you_pay") : t("you_get")}<br><b>${cash$(m, net)}</b>${bps ? `<br><small class="sub">${t("fee_incl")} ${cash$(m, feeOf(total))} (${num(bps / 100)}%)</small>` : ""}</span><span style="text-align:right">${S.side === "BUY" ? t("available") : t("avail_sh")}<br><b>${have == null ? "…" : S.side === "BUY" ? cash$(m, have) : num(have) + " " + t("shares")}</b></span></div>`;
   const qn = cfg.quorum, n = S.info.validators, pin = Math.min(r.score / 100, 100);
   $("#risk").innerHTML = `<div class="risk ${r.esc ? "esc" : ""}"><div class="rt"><span>${t("risk_t")}</span><span>${num(r.score)} / ${num(10000)}</span></div>
     <div class="meter"><div class="thr"></div><div class="pin" style="left:${pin}%"></div></div>
@@ -1441,7 +1442,7 @@ function syncTrade() {
   if (r.out && !mkt) { warn = `<div class="warnbox">${t("out_band")}</div>`; block = true; }
   else if (r.big) { warn = `<div class="warnbox">${t("too_big")}</div>`; block = true; }
   else if (mkt && best == null) { warn = `<div class="warnbox soft">${t("no_side_mkt")}</div>`; }
-  else if (have != null && S.side === "BUY" && (mkt ? q * x.hi : total) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
+  else if (have != null && S.side === "BUY" && (mkt ? q * x.hi + feeOf(q * x.hi) : net) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
   else if (have != null && S.side === "SELL" && q > have) { warn = `<div class="warnbox">${t("no_shares")}</div>`; block = true; }
   if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t("mkt_note")}</div>`;
   if (snap() && snap().open === false) { warn = `<div class="warnbox">${t("mkt_shut")}</div>`; block = true; }
