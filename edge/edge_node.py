@@ -1327,7 +1327,7 @@ def info():
     except Exception:
         public_url = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or ""     # v2.2: the host's own https address
     return {"version": VERSION_TAG, "markets": markets, "chain": CHAIN.info(), "storage": STORE.mode,
-            "validators": len(PEERS), "crypto": crypto_backend(), "quickstart": QUICKSTART, "public_url": public_url,
+            "validators": len(PEERS), "crypto": crypto_backend(), "quickstart": QUICKSTART, "demo_delay": DEMO_DELAY, "public_url": public_url,
             "online": ONLINE, "persistence": {k: v for k, v in PERSIST_INFO.items() if k != "error"} if PERSISTED else None}
 
 
