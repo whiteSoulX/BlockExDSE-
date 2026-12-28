@@ -380,6 +380,17 @@ Start a fresh system before each line. Results go to `benchmark_results/` as CSV
 [`scripts/benchmark.py`](scripts/benchmark.py) explains each configuration and scenario. On Linux, joules are recorded when
 `/sys/class/powercap/intel-rapl:0/energy_uj` is readable (usually needs `sudo`).
 
+### Load test
+
+```bash
+python run.py --demo-delay 0       # first terminal: the visual pause must be off
+python scripts/load_test.py        # second terminal: 1, 2, 4, 8, 16 orders/s for 30 s each, then 200 at once
+```
+
+Reports throughput and latency (p50, p95, p99) at each rate and audits the market afterwards. The orders are
+**synthetic, not DSE data**. Run it on a fresh practice system, never on the live site. Results go to
+`benchmark_results/load/`.
+
 ## Project structure
 
 ```
