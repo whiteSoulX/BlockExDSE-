@@ -1,0 +1,145 @@
+{
+  "meta": {
+    "data": "synthetic orders, not DSE data",
+    "date": "2026-12-28 07:00",
+    "seed": 1,
+    "seconds_per_step": 30,
+    "investors": 30,
+    "cpus": 2,
+    "platform": "Linux-6.8.0-1073-azure-x86_64-with-glibc2.39",
+    "validators": 4,
+    "audit_passed": true
+  },
+  "steps": [
+    {
+      "step": "1/s",
+      "offered_per_s": 1.0,
+      "sent": 30,
+      "finished_orders": 30,
+      "throughput_per_s": 0.79,
+      "p50_ms": 87,
+      "p95_ms": 141,
+      "p99_ms": 147,
+      "settled": 4,
+      "resting": 24,
+      "rejected": 1,
+      "held": 0,
+      "cancels": 1,
+      "escalated": 0,
+      "errors": 0
+    },
+    {
+      "step": "2/s",
+      "offered_per_s": 2.0,
+      "sent": 60,
+      "finished_orders": 57,
+      "throughput_per_s": 1.8,
+      "p50_ms": 87,
+      "p95_ms": 245,
+      "p99_ms": 318,
+      "settled": 18,
+      "resting": 36,
+      "rejected": 0,
+      "held": 0,
+      "cancels": 5,
+      "escalated": 0,
+      "errors": 0
+    },
+    {
+      "step": "4/s",
+      "offered_per_s": 4.0,
+      "sent": 120,
+      "finished_orders": 106,
+      "throughput_per_s": 3.38,
+      "p50_ms": 98,
+      "p95_ms": 259,
+      "p99_ms": 365,
+      "settled": 57,
+      "resting": 42,
+      "rejected": 1,
+      "held": 0,
+      "cancels": 16,
+      "escalated": 0,
+      "errors": 0
+    },
+    {
+      "step": "8/s",
+      "offered_per_s": 8.0,
+      "sent": 240,
+      "finished_orders": 215,
+      "throughput_per_s": 7.36,
+      "p50_ms": 107,
+      "p95_ms": 860,
+      "p99_ms": 1097,
+      "settled": 132,
+      "resting": 71,
+      "rejected": 4,
+      "held": 0,
+      "cancels": 23,
+      "escalated": 0,
+      "errors": 0
+    },
+    {
+      "step": "16/s",
+      "offered_per_s": 16.0,
+      "sent": 480,
+      "finished_orders": 441,
+      "throughput_per_s": 9.19,
+      "p50_ms": 116,
+      "p95_ms": 15663,
+      "p99_ms": 18102,
+      "settled": 286,
+      "resting": 135,
+      "rejected": 14,
+      "held": 0,
+      "cancels": 29,
+      "escalated": 3,
+      "errors": 0
+    },
+    {
+      "step": "burst",
+      "offered_per_s": "all at once",
+      "sent": 200,
+      "finished_orders": 188,
+      "throughput_per_s": 9.86,
+      "p50_ms": 620,
+      "p95_ms": 16770,
+      "p99_ms": 18818,
+      "settled": 100,
+      "resting": 81,
+      "rejected": 6,
+      "held": 0,
+      "cancels": 8,
+      "escalated": 3,
+      "errors": 0
+    }
+  ],
+  "rejections": {
+    "1/s": {
+      "price outside the \u00b18.75% band of reference 300": 1
+    },
+    "2/s": {},
+    "4/s": {
+      "price outside the \u00b110.00% band of reference 28": 1
+    },
+    "8/s": {
+      "price outside the \u00b110.00% band of reference 28": 1,
+      "insufficient shares": 2,
+      "price outside the \u00b18.75% band of reference 300": 1
+    },
+    "16/s": {
+      "insufficient shares": 7,
+      "price outside the \u00b15.00% band of reference 2300": 1,
+      "price outside the \u00b18.75% band of reference 300": 3,
+      "price outside the \u00b110.00% band of reference 22": 1,
+      "price outside the \u00b18.75% band of reference 380": 1,
+      "price outside the \u00b18.75% band of reference 220": 1
+    },
+    "burst": {
+      "insufficient shares": 2,
+      "price outside the \u00b110.00% band of reference 28": 2,
+      "price outside the \u00b110.00% band of reference 22": 1,
+      "price outside the \u00b110.00% band of reference 90": 1
+    }
+  }
+}
