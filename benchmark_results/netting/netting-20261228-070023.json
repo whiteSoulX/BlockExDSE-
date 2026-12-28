@@ -1,0 +1,51 @@
+{
+  "meta": {
+    "data": "trades on this prototype's ledger, not DSE data",
+    "trades": 690,
+    "traders": 30,
+    "seconds_from_first_to_last_trade": 193,
+    "commission": "left out"
+  },
+  "results": [
+    {
+      "window": "none (gross)",
+      "windows": 690,
+      "cash_bdt": 1459436.3,
+      "cash_saved_pct": 0.0,
+      "shares": 5950,
+      "shares_saved_pct": 0.0
+    },
+    {
+      "window": "10 s",
+      "windows": 19,
+      "cash_bdt": 1136836.1,
+      "cash_saved_pct": 22.1,
+      "shares": 5455,
+      "shares_saved_pct": 8.3
+    },
+    {
+      "window": "60 s",
+      "windows": 5,
+      "cash_bdt": 703907.4,
+      "cash_saved_pct": 51.8,
+      "shares": 4222,
+      "shares_saved_pct": 29.0
+    },
+    {
+      "window": "300 s",
+      "windows": 2,
+      "cash_bdt": 503587.6,
+      "cash_saved_pct": 65.5,
+      "shares": 3498,
+      "shares_saved_pct": 41.2
+    },
+    {
+      "window": "whole run",
+      "windows": 1,
+      "cash_bdt": 498405.2,
+      "cash_saved_pct": 65.8,
+      "shares": 3468,
+      "shares_saved_pct": 41.7
+    }
+  ]
+}

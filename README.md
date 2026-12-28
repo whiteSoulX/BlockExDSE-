@@ -391,6 +391,16 @@ Reports throughput and latency (p50, p95, p99) at each rate and audits the marke
 **synthetic, not DSE data**. Run it on a fresh practice system, never on the live site. Results go to
 `benchmark_results/load/`.
 
+### Netting study
+
+```bash
+python scripts/netting_study.py    # with the system still running, after some trading (e.g. the load test)
+```
+
+Reads the settled DSE trades from the ledger and shows how much less cash and how many fewer shares would move if
+trades were netted over 10 s, 60 s and 300 s windows. It changes nothing: the contract still settles each trade on its
+own. Results go to `benchmark_results/netting/`.
+
 ## Project structure
 
 ```
