@@ -7,6 +7,7 @@ to be trusted: it re-reads every transaction and re-checks
   1. the investor's signature on every order;
   2. the validator signatures on every order, and that there were enough of them for the order's risk tier;
   3. that every trade respected price-time priority (the best-priced, earliest resting order was matched first);
+     in an auction market it recomputes every auction instead: one price, the right orders, the right quantities;
   4. that no cash and no shares were created or destroyed;
   5. that every trade record kept by the exchange off-chain still matches the hash anchored on-chain.
 
@@ -21,7 +22,8 @@ from eth_utils import keccak
 import signing as S
 
 EVENTS = ("TraderRegistered", "SharesCredited", "OrderPlaced", "OrderAttested", "TradeSettled", "HashAnchored", "OrderCancelled",
-          "CashDeposited", "CashWithdrawn", "AccountFrozen")            # wallet: v2.1; freeze: B-15
+          "CashDeposited", "CashWithdrawn", "AccountFrozen",            # wallet: v2.1; freeze: B-15
+          "AuctionCleared")                                             # B-08
 ORDER_TYPES = ["bytes32", "address", "bytes32", "uint256", "uint256", "uint8", "uint8", "uint256", "uint256"]
 
 
@@ -45,6 +47,35 @@ def _events(cl):
 
 def record_hash(record: dict) -> str:
     return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def expected_auction(orders, ref, salt):
+    """The result the rules require, written independently of the contract.
+    orders: {id: {trader, side, price, rem, hash}} of one stock that may trade. Returns (price, [(buy, sell, qty)])."""
+    buys = {i: x for i, x in orders.items() if x["side"] == 0}
+    sells = {i: x for i, x in orders.items() if x["side"] == 1}
+    ranked = []
+    for p in {x["price"] for x in orders.values()}:
+        demand = sum(x["rem"] for x in buys.values() if x["price"] >= p)
+        supply = sum(x["rem"] for x in sells.values() if x["price"] <= p)
+        if min(demand, supply) > 0:
+            ranked.append((-min(demand, supply), abs(demand - supply), abs(p - ref), p))
+    if not ranked:
+        return 0, []
+    price = min(ranked)[3]
+    key = {i: keccak(x["hash"] + salt) for i, x in orders.items()}
+    bq = sorted((i for i, x in buys.items() if x["price"] >= price), key=lambda i: (-buys[i]["price"], key[i]))
+    sq = sorted((i for i, x in sells.items() if x["price"] <= price), key=lambda i: (sells[i]["price"], key[i]))
+    left = {i: x["rem"] for i, x in orders.items()}
+    fills = []
+    for b in bq:
+        for s in sq:
+            if left[b] and left[s] and buys[b]["trader"] != sells[s]["trader"]:
+                q = min(left[b], left[s])
+                left[b] -= q
+                left[s] -= q
+                fills.append((b, s, q))
+    return price, fills
 
 
 def audit_market(cl, trade_log=None) -> dict:
@@ -145,7 +176,10 @@ def audit_market(cl, trade_log=None) -> dict:
     book, n_trades, prio_ok, price_ok = {}, 0, 0, 0
     anchors, trade_ids = {}, []
     frozen, freezes, frozen_bad = set(), 0, 0
-    for _, _, name, a, _ in events:
+    interval = cfg.get("auction_interval", 0)
+    pending, last_run, market_orders = {}, {}, set()
+    n_auctions = auctions_ok = in_auction = 0
+    for blk, _, name, a, txh in events:
         if name == "AccountFrozen":
             freezes += 1
             (frozen.add if a["isFrozen"] else frozen.discard)(a["trader"].lower())
@@ -154,6 +188,41 @@ def audit_market(cl, trade_log=None) -> dict:
                 frozen_bad += 1
                 bad(f"order {a['id']}: placed while the account was frozen")
             book[a["id"]] = {"trader": a["trader"].lower(), "ticker": a["ticker"], "side": a["side"], "price": a["price"], "rem": a["qty"]}
+            if interval:                             # expiry and order type come from the signed order itself
+                ins, hashes = tx_cache[txh][0], tx_cache[txh][1]
+                oh = bytes(a["orderHash"])
+                signed = ins[hashes.index(oh)] if oh in hashes else None
+                book[a["id"]].update(hash=oh, expiry=signed[7] if signed else 0, market=bool(signed and signed[5] == 1))
+        elif name == "AuctionCleared":
+            n_auctions += 1
+            tk = a["ticker"]
+            if blk not in block_ts:
+                block_ts[blk] = w3.eth.get_block(blk)["timestamp"]
+            now, salt = block_ts[blk], bytes(a["salt"])
+            live = {i: x for i, x in book.items() if x["ticker"] == tk and x["rem"] > 0
+                    and x["trader"] not in frozen and x["expiry"] >= now}
+            if tk not in ticker_cfg:
+                ticker_cfg[tk] = f.tickers(tk).call()
+            price, fills = expected_auction(live, ticker_cfg[tk][0], salt)
+            done = pending.pop(txh, [])
+            in_auction += len(done)
+            actual = [(t["buyId"], t["sellId"], t["qty"], t["price"]) for t in done]
+            problem = None
+            if salt != bytes(w3.eth.get_block(blk - 1)["hash"]):
+                problem = "the tie-break salt is not the previous block's hash"
+            elif tk in last_run and now - last_run[tk] < interval:
+                problem = "it ran before the interval had passed"
+            elif actual != [(b, s, q, price) for b, s, q in fills] or a["price"] != price or a["volume"] != sum(x[2] for x in fills):
+                problem = f"the rules give price {price} and {len(fills)} trades, the ledger has price {a['price']} and {len(actual)}"
+            last_run[tk] = now
+            if problem:
+                bad(f"auction in block {blk}: {problem}")
+            else:
+                auctions_ok += 1
+            for t in done:
+                book[t["buyId"]]["rem"] -= t["qty"]
+                book[t["sellId"]]["rem"] -= t["qty"]
+            market_orders.update(i for i, x in live.items() if x["market"])
         elif name == "OrderCancelled":
             if a["id"] in book:
                 book[a["id"]]["rem"] = 0
@@ -169,6 +238,9 @@ def audit_market(cl, trade_log=None) -> dict:
             if b["trader"] in frozen or s["trader"] in frozen:
                 frozen_bad += 1
                 bad(f"trade {a['id']}: made while an account in it was frozen")
+            if interval:                                 # checked together with the auction event that follows it
+                pending.setdefault(txh, []).append(a)
+                continue
             rest_id, agg_id = min(a["buyId"], a["sellId"]), max(a["buyId"], a["sellId"])
             rest, agg = book[rest_id], book[agg_id]
             if a["price"] == rest["price"] and a["qty"] == min(b["rem"], s["rem"]):
@@ -194,8 +266,16 @@ def audit_market(cl, trade_log=None) -> dict:
             s["rem"] -= a["qty"]
     if freezes:
         add("Frozen accounts placed no orders and made no trades", not frozen_bad, f"{freezes} freeze or unfreeze events checked")
-    add("Every trade respected price-time priority", prio_ok == n_trades, f"{prio_ok} of {n_trades} trades")
-    add("Every trade used the resting order's price and the right quantity", price_ok == n_trades, f"{price_ok} of {n_trades} trades")
+    if interval:
+        left_over = [i for i in market_orders if book[i]["rem"] > 0]
+        for i in left_over[:5]:
+            bad(f"market order {i}: still open after its auction")
+        add("Every auction followed the rules: one price, priority by price then salted hash", auctions_ok == n_auctions and not left_over,
+            f"{auctions_ok} of {n_auctions} auctions recomputed from the ledger")
+        add("Every trade was made by an auction", in_auction == n_trades, f"{in_auction} of {n_trades} trades")
+    else:
+        add("Every trade respected price-time priority", prio_ok == n_trades, f"{prio_ok} of {n_trades} trades")
+        add("Every trade used the resting order's price and the right quantity", price_ok == n_trades, f"{price_ok} of {n_trades} trades")
 
     # ── 4: conservation of cash and shares ──
     traders = sorted({a["trader"] for _, _, n, a, _ in events if n == "TraderRegistered"})

@@ -51,6 +51,9 @@ def main():
         cl.set_risk_window(cfg.get("risk_window", 0))
         cl.set_fee_bps(cfg.get("fee_bps", 0))
         cl.set_tick_size(cfg.get("tick", 1))
+        auction = int(os.getenv("AUCTION_SECONDS", "0") or 0)    # B-08: 0 = continuous matching. Fixed at deployment
+        if auction > 0 and not cfg.get("hidden"):                # the benchmark market stays continuous
+            cl.set_auction_interval(auction)
         for sym, meta in cfg["tickers"].items():             # reference price and band live on-chain: anyone can audit them
             cl.set_ticker(sym, meta["ref"], band_bps(cfg, meta["ref"]))
         seeded = [t for t in traders if t["name"] in ("Dave", "Erin", "Frank")] if cfg.get("hidden") else list(traders)
