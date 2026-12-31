@@ -34,6 +34,7 @@ contract BlockExDSE {
         bytes32 recordHash;
     }
     struct TickerCfg { uint256 ref; uint256 bandBps; }
+    struct Bid { uint256 id; address trader; uint256 price; uint256 left; uint256 key; }   // one order inside an auction
 
     bytes32 public constant ORDER_TYPEHASH = keccak256(
         "Order(address trader,bytes32 ticker,uint256 qty,uint256 price,uint8 side,uint8 otype,uint256 nonce,uint256 expiry)");
@@ -72,6 +73,10 @@ contract BlockExDSE {
     mapping(address => mapping(uint256 => bool)) public usedNonce;
     mapping(uint256 => Order) private orders;
     mapping(uint256 => Trade) private trades;
+    uint256 public auctionInterval;                      // B-08: seconds between batch auctions (0 = continuous matching)
+    mapping(bytes32 => uint256) public lastAuction;
+    mapping(bytes32 => uint256[]) private book;          // auction mode: ids of orders that may still be open
+    uint256 public constant MAX_BOOK = 120;              // per stock, so one auction always fits in a transaction
 
     event TraderRegistered(address indexed trader, uint256 cash);
     event AccountFrozen(address indexed trader, bool isFrozen);
@@ -81,6 +86,7 @@ contract BlockExDSE {
     event TradeSettled(uint256 indexed id, uint256 indexed buyId, uint256 indexed sellId, uint256 qty, uint256 price);
     event HashAnchored(uint256 indexed tradeId, bytes32 recordHash);
     event OrderCancelled(uint256 indexed id, uint256 remainingQty);
+    event AuctionCleared(bytes32 indexed ticker, uint256 price, uint256 volume, bytes32 salt);
     event CashDeposited(address indexed trader, uint256 amount);       // v2.1: practice top-up (simulated payment)
     event CashWithdrawn(address indexed trader, uint256 amount);       // v2.1: signed by the investor on their device
 
@@ -116,6 +122,10 @@ contract BlockExDSE {
     function setTickSize(uint256 v) external onlyAdmin {
         require(orderCount == 0, "tick is fixed once orders exist");
         tickSize = v;
+    }
+    function setAuctionInterval(uint256 v) external onlyAdmin {
+        require(orderCount == 0, "matching mode is fixed once orders exist");
+        auctionInterval = v;
     }
     /// Rounded down. Rounding down also guarantees that partial fills never need more than was locked.
     function fee(uint256 value) public view returns (uint256) { return value * feeBps / 10000; }
@@ -359,12 +369,17 @@ contract BlockExDSE {
         id = ++orderCount;
         orders[id] = Order(o.trader, uint40(block.timestamp), o.otype, tier, votes, Side(o.side), Status.Open, o.ticker,
                            uint64(o.qty), uint64(o.qty), uint64(o.price), uint64(o.expiry), h);
+        if (auctionInterval > 0) {
+            require(book[o.ticker].length < MAX_BOOK, "auction book is full");
+            book[o.ticker].push(id);
+        }
         _addFlow(o.trader, o.qty * (o.otype == 1 ? tickers[o.ticker].ref : o.price));
         emit OrderPlaced(id, o.trader, o.ticker, o.qty, o.price, o.side, o.otype, h);
     }
 
     // ───────────── matching and settlement (delivery versus payment in one transaction) ─────────────
     function matchOrders(uint256 buyId, uint256 sellId) external onlyEdge returns (uint256 tid, uint256 qty, uint256 price) {
+        require(auctionInterval == 0, "auction market");
         Order storage b = orders[buyId];
         Order storage s = orders[sellId];
         require(b.trader != address(0) && s.trader != address(0), "unknown order");
@@ -377,6 +392,12 @@ contract BlockExDSE {
         require(block.timestamp <= b.expiry && block.timestamp <= s.expiry, "order expired");
         qty = b.remaining < s.remaining ? b.remaining : s.remaining;
         price = buyId < sellId ? b.price : s.price;         // the resting (earlier) order sets the price
+        tid = _fill(buyId, sellId, qty, price);
+    }
+
+    function _fill(uint256 buyId, uint256 sellId, uint256 qty, uint256 price) internal returns (uint256 tid) {
+        Order storage b = orders[buyId];
+        Order storage s = orders[sellId];
         _payCash(b.trader, s.trader, b.remaining, b.price, qty, price);
         lockedShares[s.trader][b.ticker] -= qty;
         holdings[b.trader][b.ticker] += qty;
@@ -387,6 +408,125 @@ contract BlockExDSE {
         tid = ++tradeCount;
         trades[tid] = Trade(uint48(buyId), uint48(sellId), uint64(qty), uint64(price), uint32(block.timestamp), bytes32(0));
         emit TradeSettled(tid, buyId, sellId, qty, price);
+    }
+
+    // ───────────── B-08: batch auction ─────────────
+    /// All orders for one stock are matched together at ONE price, so the sequence in which the gateway sent them does
+    /// not matter. Anyone may call this once the interval has passed; the caller chooses nothing about the result
+    /// except the block it happens in.
+    ///   price:    the one that trades the most shares; then the smallest leftover; then nearest the reference price
+    ///   priority: better price first; equal prices are ordered by a hash that nobody knows when signing the order
+    function runAuction(bytes32 ticker) external returns (uint256 price, uint256 volume) {
+        require(auctionInterval > 0, "not an auction market");
+        require(block.timestamp >= lastAuction[ticker] + auctionInterval, "too early");
+        lastAuction[ticker] = block.timestamp;
+        bytes32 salt = blockhash(block.number - 1);
+        (Bid[] memory buys, uint256 nb, Bid[] memory sells, uint256 ns) = _collect(ticker, salt);
+        price = _clearingPrice(tickers[ticker].ref, buys, nb, sells, ns);
+        if (price > 0) {
+            _sort(buys, nb, true);
+            _sort(sells, ns, false);
+            volume = _allocate(price, buys, nb, sells, ns);
+        }
+        emit AuctionCleared(ticker, price, volume, salt);
+        _dropMarketRest(buys, nb);                           // market orders take part in one auction only
+        _dropMarketRest(sells, ns);
+    }
+
+    /// The open orders that can trade now. Filled, cancelled and expired ids are removed from the list.
+    function _collect(bytes32 ticker, bytes32 salt)
+        internal returns (Bid[] memory buys, uint256 nb, Bid[] memory sells, uint256 ns)
+    {
+        uint256[] storage ids = book[ticker];
+        buys = new Bid[](ids.length);
+        sells = new Bid[](ids.length);
+        uint256 i = 0;
+        while (i < ids.length) {
+            Order storage o = orders[ids[i]];
+            if (o.remaining == 0 || block.timestamp > o.expiry) {
+                ids[i] = ids[ids.length - 1];
+                ids.pop();
+                continue;
+            }
+            if (!frozen[o.trader]) {
+                Bid memory x = Bid(ids[i], o.trader, o.price, o.remaining, uint256(keccak256(abi.encode(o.orderHash, salt))));
+                if (o.side == Side.Buy) buys[nb++] = x;
+                else sells[ns++] = x;
+            }
+            i++;
+        }
+    }
+
+    struct Best { uint256 price; uint256 vol; uint256 gap; uint256 dist; }
+
+    function _clearingPrice(uint256 ref, Bid[] memory buys, uint256 nb, Bid[] memory sells, uint256 ns)
+        internal pure returns (uint256)
+    {
+        Best memory best;
+        for (uint256 i = 0; i < nb + ns; i++) {
+            _consider(best, i < nb ? buys[i].price : sells[i - nb].price, ref, buys, nb, sells, ns);
+        }
+        return best.price;
+    }
+
+    function _consider(Best memory best, uint256 p, uint256 ref, Bid[] memory buys, uint256 nb, Bid[] memory sells, uint256 ns)
+        internal pure
+    {
+        uint256 demand;
+        uint256 supply;
+        for (uint256 j = 0; j < nb; j++) if (buys[j].price >= p) demand += buys[j].left;
+        for (uint256 j = 0; j < ns; j++) if (sells[j].price <= p) supply += sells[j].left;
+        uint256 vol = demand < supply ? demand : supply;
+        if (vol == 0 || vol < best.vol) return;
+        uint256 gap = demand > supply ? demand - supply : supply - demand;
+        uint256 dist = p > ref ? p - ref : ref - p;
+        if (vol == best.vol) {
+            if (gap > best.gap) return;
+            if (gap == best.gap && (dist > best.dist || (dist == best.dist && p >= best.price))) return;
+        }
+        best.price = p;
+        best.vol = vol;
+        best.gap = gap;
+        best.dist = dist;
+    }
+
+    function _sort(Bid[] memory a, uint256 n, bool highFirst) internal pure {
+        for (uint256 i = 1; i < n; i++) {
+            Bid memory x = a[i];
+            uint256 j = i;
+            while (j > 0 && _before(x, a[j - 1], highFirst)) {
+                a[j] = a[j - 1];
+                j--;
+            }
+            a[j] = x;
+        }
+    }
+
+    function _before(Bid memory x, Bid memory y, bool highFirst) internal pure returns (bool) {
+        if (x.price != y.price) return highFirst ? x.price > y.price : x.price < y.price;
+        return x.key < y.key;
+    }
+
+    function _allocate(uint256 price, Bid[] memory buys, uint256 nb, Bid[] memory sells, uint256 ns)
+        internal returns (uint256 volume)
+    {
+        for (uint256 i = 0; i < nb && buys[i].price >= price; i++) {
+            for (uint256 j = 0; j < ns && sells[j].price <= price && buys[i].left > 0; j++) {
+                if (sells[j].left == 0 || sells[j].trader == buys[i].trader) continue;
+                uint256 q = buys[i].left < sells[j].left ? buys[i].left : sells[j].left;
+                buys[i].left -= q;
+                sells[j].left -= q;
+                volume += q;
+                _fill(buys[i].id, sells[j].id, q, price);
+            }
+        }
+    }
+
+    function _dropMarketRest(Bid[] memory a, uint256 n) internal {
+        for (uint256 i = 0; i < n; i++) {
+            Order storage o = orders[a[i].id];
+            if (o.otype == 1 && o.remaining > 0) _cancel(a[i].id);
+        }
     }
 
     /// The buyer pays the value and the commission out of the locked money and gets the rest back (price improvement);
