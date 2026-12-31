@@ -356,6 +356,78 @@ describe("BlockExDSE v2.2", function () {
     });
   });
 
+  describe("Batch auction", function () {
+    let buyer2;
+    const later = async () => { await ethers.provider.send("evm_increaseTime", [2]); await ethers.provider.send("evm_mine", []); };
+    const place = async (who, opts) => (await (await placeSingle(who, [v1, v2, v3], opts)).txPromise).wait();
+
+    beforeEach(async function () {
+      buyer2 = outsider;
+      await contract.registerTrader(buyer2.address, START_CASH);
+      await contract.setAuctionInterval(1n);
+    });
+
+    it("turns continuous matching off and can be run by anyone, but not twice within the interval", async function () {
+      await place(seller, { qty: 5n, price: 300n, side: 1 });
+      await place(buyer, { qty: 5n, price: 300n, side: 0 });
+      await expect(contract.matchOrders(2n, 1n)).to.be.revertedWith("auction market");
+      await expect(contract.setAuctionInterval(5n)).to.be.revertedWith("matching mode is fixed once orders exist");
+      await (await contract.connect(v1).runAuction(GP)).wait();
+      expect((await contract.getOrder(1n)).remaining).to.equal(0n);
+      await expect(contract.runAuction(GP)).to.be.revertedWith("too early");
+    });
+
+    it("trades everything at one price, whatever order the orders arrived in", async function () {
+      await place(seller, { qty: 10n, price: 298n, side: 1 });
+      await place(buyer, { qty: 5n, price: 299n, side: 0 });
+      await place(buyer2, { qty: 10n, price: 305n, side: 0 });   // arrives last, offers most
+      await later();
+      await expect(contract.runAuction(GP)).to.emit(contract, "AuctionCleared");
+      expect((await contract.getOrder(3n)).remaining).to.equal(0n);
+      expect((await contract.getOrder(2n)).remaining).to.equal(5n);
+      const t = await contract.getTrade(1n);
+      expect(t.price >= 298n && t.price <= 305n).to.equal(true);
+      expect(await contract.holdings(buyer2.address, GP)).to.equal(10n);
+    });
+
+    it("orders equal prices by the salted hash, not by arrival", async function () {
+      await place(seller, { qty: 5n, price: 300n, side: 1 });
+      await place(buyer, { qty: 5n, price: 300n, side: 0 });
+      await place(buyer2, { qty: 5n, price: 300n, side: 0 });
+      await later();
+      const salt = (await ethers.provider.getBlock("latest")).hash;
+      const key = async (id) => BigInt(ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(
+        ["bytes32", "bytes32"], [(await contract.getOrder(id)).orderHash, salt])));
+      const winner = (await key(2n)) < (await key(3n)) ? 2n : 3n;
+      await (await contract.runAuction(GP)).wait();
+      expect((await contract.getTrade(1n)).buyId).to.equal(winner);
+    });
+
+    it("cancels what is left of a market order, and never matches a trader with themselves", async function () {
+      await contract.creditShares(buyer.address, GP, 10n);
+      await place(buyer, { qty: 5n, price: 300n, side: 1 });
+      await place(buyer, { qty: 5n, price: 326n, side: 0, otype: 1 });
+      await later();
+      await (await contract.runAuction(GP)).wait();
+      expect((await contract.getOrder(2n)).status).to.equal(3n);
+      expect((await contract.getOrder(1n)).remaining).to.equal(5n);
+      expect(await contract.lockedCash(buyer.address)).to.equal(0n);
+    });
+
+    it("limits the open orders per stock and frees the places of expired ones", async function () {
+      this.timeout(120000);
+      const max = Number(await contract.MAX_BOOK());
+      const soon = BigInt((await ethers.provider.getBlock("latest")).timestamp) + 600n;
+      for (let i = 0; i < max; i++) await place(seller, { qty: 1n, price: 300n, side: 1, expiry: soon });
+      const extra = await placeSingle(buyer, [v1, v2, v3], { qty: 1n, price: 300n, side: 0 });
+      await expect(extra.txPromise).to.be.revertedWith("auction book is full");
+
+      await ethers.provider.send("evm_increaseTime", [700]); await ethers.provider.send("evm_mine", []);
+      await (await contract.runAuction(GP)).wait();
+      await place(buyer, { qty: 1n, price: 300n, side: 0 });
+    });
+  });
+
   describe("Commission", function () {
     it("charges both sides, keeps nothing locked after partial fills, and returns it on cancel", async function () {
       await expect(contract.setFeeBps(201n)).to.be.revertedWith("fee too high");
