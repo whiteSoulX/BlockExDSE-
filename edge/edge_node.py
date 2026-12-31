@@ -690,6 +690,9 @@ def admin_freeze(b: FreezeIn, staff=Depends(staff_user)):
                 cl.set_frozen(u["wallet"], b.frozen)
             except Exception as e:
                 raise HTTPException(409, f"The contract could not change this account ({e}). A saved exchange needs a reset first.")
+        for m in MK:                                 # an unfrozen account's waiting orders can trade again
+            for e in BOOKS[m]["BUY"] + BOOKS[m]["SELL"]:
+                mark_dirty(m, e["ticker"])
     bump()
     return {"name": u["name"], "frozen": b.frozen}
 
@@ -786,7 +789,7 @@ def record_trade(m, trade):
 def depth(m, ticker, side, n=5):
     levels = {}
     for o in list(BOOKS[m][side]):
-        if o["ticker"] == ticker and o["remaining"] > 0:
+        if o["ticker"] == ticker and o["remaining"] > 0 and o.get("otype") != "MARKET":
             levels[o["price"]] = levels.get(o["price"], 0) + o["remaining"]
     rows = sorted(levels.items(), key=lambda kv: kv[0], reverse=(side == "BUY"))
     return [[p, q] for p, q in rows[:n]]
@@ -806,7 +809,7 @@ def snapshot(m):
 
 def best_opposite(m, ticker, side):
     book = BOOKS[m]["SELL" if side == "BUY" else "BUY"]
-    prices = [o["price"] for o in list(book) if o["ticker"] == ticker and o["remaining"] > 0]
+    prices = [o["price"] for o in list(book) if o["ticker"] == ticker and o["remaining"] > 0 and o.get("otype") != "MARKET"]
     if not prices:
         return None
     return min(prices) if side == "BUY" else max(prices)
@@ -823,8 +826,18 @@ def refresh_quorum():
         QUORUM[m] = CLIENTS[m].quorum()
 
 
+AUCTION: dict = {}                  # B-08: market -> seconds between batch auctions (0 = continuous), read from the contract
+DIRTY: set = set()                  # (market, ticker) whose book changed since its last auction
+LAST_AUCTION: dict = {}
+
 if IS_LEADER:
     refresh_quorum()
+    AUCTION.update({m: CLIENTS[m].auction_interval() for m in MK})
+
+
+def mark_dirty(m, ticker):
+    if AUCTION.get(m):
+        DIRTY.add((m, ticker))
 
 
 def stage(rec, name):
@@ -912,6 +925,21 @@ def release_expired(cl, o) -> bool:
     return True
 
 
+def book_trade(m, cl, ticker, buy, sell, r, t0):
+    """Keep the off-chain record of a settled trade, anchor its hash on-chain and publish it."""
+    trade = {"trade_id": r["trade_id"], "market": m, "buy_order": buy["id"], "sell_order": sell["id"], "ticker": ticker,
+             "qty": r["qty"], "price": r["price"], "buyer": _name_of(buy["trader"]), "seller": _name_of(sell["trader"]),
+             "tx": r["tx"], "block": r["block"]}
+    h = record_hash(trade)
+    TRADELOG[m].append({"trade_id": r["trade_id"], "record": copy.deepcopy(trade), "record_hash": h})
+    STORE.save_trade(m, TRADELOG[m][-1])
+    a = cl.anchor(r["trade_id"], h)
+    trade.update(gas=r["gas"], anchor_tx=a["tx"], anchor_gas=a["gas"], record_hash=h,
+                 chain_ms=round((time.perf_counter() - t0) * 1000, 1))
+    record_trade(m, trade)
+    return trade
+
+
 def try_match(rec):
     """Match the new on-chain order against crossing resting orders (price-time priority)."""
     m, cl = rec["market"], CLIENTS[rec["market"]]
@@ -941,22 +969,13 @@ def try_match(rec):
                 continue
             rec["notes"].append(f"match with {o['id']} skipped: {e}")
             continue
-        qty, price = r["qty"], r["price"]
+        qty = r["qty"]
         mine["remaining"] -= qty
         o["remaining"] -= qty
-        trade = {"trade_id": r["trade_id"], "market": m, "buy_order": buy["id"], "sell_order": sell["id"], "ticker": rec["ticker"],
-                 "qty": qty, "price": price, "buyer": _name_of(buy["trader"]), "seller": _name_of(sell["trader"]),
-                 "tx": r["tx"], "block": r["block"]}
-        h = record_hash(trade)
-        TRADELOG[m].append({"trade_id": r["trade_id"], "record": copy.deepcopy(trade), "record_hash": h})
-        STORE.save_trade(m, TRADELOG[m][-1])
-        a = cl.anchor(r["trade_id"], h)
-        trade.update(gas=r["gas"], anchor_tx=a["tx"], anchor_gas=a["gas"], record_hash=h,
-                     chain_ms=round((time.perf_counter() - t0) * 1000, 1))
+        trade = book_trade(m, cl, rec["ticker"], buy, sell, r, t0)
         rec["trades"].append(trade)
-        rec["gas_total"] += r["gas"] + a["gas"]
+        rec["gas_total"] += r["gas"] + trade["anchor_gas"]
         rec["tx_count"] += 2
-        record_trade(m, trade)
         other = ORDERS.get(o["id"])
         if other:
             other["trades"].append(trade)
@@ -974,6 +993,8 @@ def try_match(rec):
 def finish(rec, t0):
     """After the order is on-chain: match it, cancel the unfilled rest of a market order, set the final status."""
     cl = CLIENTS[rec["market"]]
+    if AUCTION.get(rec["market"]):
+        return queue_for_auction(rec, t0)
     left = try_match(rec)
     if rec["otype"] == "MARKET" and left > 0:          # market orders never rest: the contract lets the relayer cancel the rest
         c = cl.cancel(rec["chain_id"])
@@ -991,12 +1012,98 @@ def finish(rec, t0):
     else:
         rec["status"] = "partial" if rec["filled"] else "open"
         STORE.save(rec)
+    notice_escalated(rec)
+
+
+def notice_escalated(rec):
     # v2.1 notice board: an escalated (4 of 4) order that traded; the demo bots post at most one per stock every 90 s
     if rec["trades"] and (rec.get("risk") or {}).get("tier") and not rec.get("bench") and \
             (rec.get("trader_name") not in BOTS or time.time() - CIRCUIT_SEEN.get(("esc", rec["market"], rec["ticker"]), 0) > 90):
         CIRCUIT_SEEN[("esc", rec["market"], rec["ticker"])] = time.time()
         notice("escalated", rec["market"], ticker=rec["ticker"], qty=rec["filled"], votes=(rec.get("votes") or {}).get("agree", 0),
                reviewer=bool((rec.get("votes") or {}).get("compliance")))
+
+
+# ───────────────────────── gateway: batch auction (B-08) ─────────────────────────
+def queue_for_auction(rec, t0):
+    """The order is on-chain. It waits for the next auction of its stock; the gateway matches nothing itself."""
+    m = rec["market"]
+    BOOKS[m][rec["side"]].append({"id": rec["id"], "chain_id": rec["chain_id"], "trader": rec["trader"], "ticker": rec["ticker"],
+                                  "price": rec["price"], "remaining": rec["qty"], "otype": rec["otype"]})
+    rec["chain_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    rec["status"] = "open"
+    rec["notes"].append("waiting for the next auction")
+    mark_dirty(m, rec["ticker"])
+    STORE.save(rec)
+
+
+def run_auction_for(m, ticker):
+    cl = CLIENTS[m]
+    with PIPE_LOCK:
+        t0 = time.perf_counter()
+        entries = [e for side in ("BUY", "SELL") for e in BOOKS[m][side] if e["ticker"] == ticker and e["remaining"] > 0]
+        for e in entries:                                   # give expired orders their locked money or shares back
+            rec = ORDERS.get(e["id"])
+            if rec and rec["order"]["expiry"] < time.time():
+                release_expired(cl, e)
+        r = cl.run_auction(ticker)
+        DIRTY.discard((m, ticker))
+        by_chain = {e["chain_id"]: e for e in entries}
+        touched = {}
+        for t in r["trades"]:
+            buy, sell = by_chain.get(t["buy_id"]), by_chain.get(t["sell_id"])
+            if not buy or not sell:
+                print(f"[gateway] auction trade {t['trade_id']} involves an order that is not on the gateway's book", flush=True)
+                continue
+            buy["remaining"] -= t["qty"]
+            sell["remaining"] -= t["qty"]
+            share = r["gas"] // len(r["trades"])            # one transaction for all trades of the auction
+            trade = book_trade(m, cl, ticker, buy, sell, {**t, "tx": r["tx"], "block": r["block"], "gas": share}, t0)
+            for e in (buy, sell):
+                rec = ORDERS.get(e["id"])
+                if not rec:
+                    continue
+                rec["trades"].append(trade)
+                rec["filled"] += t["qty"]
+                rec["gas_total"] += (share + trade["anchor_gas"]) / 2
+                rec["stages"]["matched"] = now_ms()
+                if rec["filled"] == rec["qty"]:
+                    rec["status"] = "settled"
+                    rec["stages"]["settled"] = now_ms()
+                else:
+                    rec["status"] = "partial"
+                touched[rec["id"]] = rec
+        for c in r["cancelled"]:                            # what is left of a market order after its one auction
+            e = by_chain.get(c["chain_id"])
+            rec = e and ORDERS.get(e["id"])
+            if e:
+                e["remaining"] = 0
+            if rec:
+                rec["cancelled_qty"] = c["remaining"]
+                rec["status"] = "part_filled" if rec["filled"] else "cancelled"
+                rec["stages"]["cancelled"] = now_ms()
+                touched[rec["id"]] = rec
+        for side in ("BUY", "SELL"):
+            BOOKS[m][side] = [e for e in BOOKS[m][side] if e["remaining"] > 0]
+        for rec in touched.values():
+            notice_escalated(rec)
+            STORE.save(rec)
+        bump()
+
+
+def auction_loop():
+    """Run an auction for every stock whose book changed, at most once per interval. Anyone else may run one too."""
+    while True:
+        time.sleep(0.5)
+        for m, ticker in list(DIRTY):
+            if time.time() - LAST_AUCTION.get((m, ticker), 0) < AUCTION[m] or not hours.check(m)[0]:
+                continue
+            try:
+                with GATE.work():
+                    run_auction_for(m, ticker)
+            except Exception as e:                          # for example "too early" after someone else ran it: try again
+                print(f"[gateway] auction {m} {ticker} not run: {str(e)[:120]}", flush=True)
+            LAST_AUCTION[(m, ticker)] = time.time()
 
 
 def settle(rec, sigs: dict, comp_sig: bytes = b""):
@@ -1067,6 +1174,8 @@ def run_pipeline(rec):
             settle(rec, sigs)
         except Exception as e:  # keep the pipeline alive on any failure
             rec["error"] = str(e)[:200]
+            if "auction book is full" in rec["error"]:      # the next auction removes finished orders from the list
+                mark_dirty(m, rec["ticker"])
             if not rec.get("chain_id"):
                 rec["rejected_by"] = "contract"
             rec["status"] = "rejected"
@@ -1169,6 +1278,7 @@ def close_resting(rec, entry, tx):
     rec["stages"]["cancelled"] = now_ms()
     rec["status"] = "part_filled" if rec["filled"] else "cancelled"
     STORE.save(rec)
+    mark_dirty(m, rec["ticker"])
 
 
 class ReplaceIn(OrderIn):
@@ -1315,6 +1425,7 @@ def info():
         markets[m]["contract"] = DEP["contracts"][m]
         markets[m]["fee_bps"] = CLIENTS[m].fee_bps()
         markets[m]["tick"] = cfg.get("tick", 1)
+        markets[m]["auction_seconds"] = AUCTION.get(m, 0)
         markets[m]["domain"] = S.hx(CLIENTS[m].domain)
         markets[m]["quorum"] = {"routine": QUORUM[m][0], "risky": QUORUM[m][1]}
         markets[m]["counts"] = CLIENTS[m].counts()
@@ -2380,6 +2491,13 @@ if PERSISTED and STORE.db is not None:
         print(f"[gateway] restored {len(AUTH.users)} accounts and {len(ORDERS)} orders (chain events {_meta['events']})", flush=True)
         del _meta, _data
     threading.Thread(target=snapshot_loop, daemon=True).start()
+
+
+if IS_LEADER and any(AUCTION.values()):
+    for _m in MK:                                    # after a restart, orders may still be waiting
+        for _e in BOOKS[_m]["BUY"] + BOOKS[_m]["SELL"]:
+            mark_dirty(_m, _e["ticker"])
+    threading.Thread(target=auction_loop, daemon=True).start()
 
 
 if __name__ == "__main__":

@@ -372,6 +372,8 @@ def main():
     ap.add_argument("--block-time", type=int, default=0, help="mine one block every N ms (benchmark realism); 0 = instant")
     ap.add_argument("--lan", action="store_true", help="let phones on the same Wi-Fi open the dashboard (demo use only)")
     ap.add_argument("--demo-delay", type=float, default=None, help="seconds of visual pause between stages (default 0.35)")
+    ap.add_argument("--auction", type=int, default=0, metavar="SECONDS",
+                    help="batch auction every N seconds instead of continuous matching (new exchanges only)")
     ap.add_argument("--demo", action="store_true", help="poster day: market simulator on, faster flow, quick-start accounts")
     ap.add_argument("--public", action="store_true", help="open a free https link with cloudflared (anyone with the link can use the demo)")
     ap.add_argument("--compact", action="store_true", help="run validators 2-4 in one process (saves memory)")
@@ -386,6 +388,8 @@ def main():
 
     if a.block_time:
         os.environ["BLOCK_TIME_MS"] = str(a.block_time)
+    if a.auction:
+        os.environ["AUCTION_SECONDS"] = str(a.auction)
 
     say("BlockExDSE launcher\n")
     npm, npx = check_tools()

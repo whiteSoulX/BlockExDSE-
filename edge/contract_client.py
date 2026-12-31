@@ -89,15 +89,16 @@ class Chain:
                 "rpc_host": urlparse(RPC_URL).netloc, "admin": self.admin,
                 "block_time_ms": int(os.getenv("BLOCK_TIME_MS", "0") or 0)}
 
-    def send(self, fn):
+    def send(self, fn, gas=None):
         with self.lock:
+            opts = {"gas": gas} if gas else {}
             if self.acct:
-                tx = fn.build_transaction({"from": self.admin, "nonce": self.w3.eth.get_transaction_count(self.admin, "pending")})
+                tx = fn.build_transaction({"from": self.admin, "nonce": self.w3.eth.get_transaction_count(self.admin, "pending"), **opts})
                 signed = self.acct.sign_transaction(tx)
                 raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
                 h = self.w3.eth.send_raw_transaction(raw)
             else:
-                h = fn.transact({"from": self.admin})
+                h = fn.transact({"from": self.admin, **opts})
             rcpt = self.w3.eth.wait_for_transaction_receipt(h, timeout=120)
         if rcpt["status"] != 1:
             raise RuntimeError("transaction reverted")
@@ -118,13 +119,13 @@ class ContractClient:
         self.domain = S.domain_separator(self.w3.eth.chain_id, self.address)
 
     # ---- internal ----
-    def _send(self, fn):
-        rcpt, h = self.chain.send(fn)
+    def _send(self, fn, gas=None):
+        rcpt, h = self.chain.send(fn, gas)
         return {"tx": h, "block": rcpt["blockNumber"], "gas": rcpt["gasUsed"], "rcpt": rcpt}
 
-    def _do(self, fn):
+    def _do(self, fn, gas=None):
         try:
-            return self._send(fn)
+            return self._send(fn, gas)
         except Exception as e:
             raise RuntimeError(clean_error(e)) from None
 
@@ -166,6 +167,29 @@ class ContractClient:
         r = self._do(self.c.functions.matchOrders(int(buy_id), int(sell_id)))
         a = self.c.events.TradeSettled().process_receipt(r.pop("rcpt"), errors=DISCARD)[0]["args"]
         r.update(trade_id=a["id"], qty=a["qty"], price=a["price"])
+        return r
+
+    # ---- B-08: batch auction ----
+    def set_auction_interval(self, seconds):
+        return self._tx(self.c.functions.setAuctionInterval(int(seconds)))
+
+    def auction_interval(self) -> int:
+        try:
+            return self.c.functions.auctionInterval().call()
+        except Exception:                        # a saved exchange with a contract deployed before B-08
+            return 0
+
+    def run_auction(self, ticker):
+        """Clear one stock. Returns the price, the trades and the market orders whose rest was cancelled."""
+        # A fixed gas limit: an estimate would be made with another tie-break salt and could fall short.
+        r = self._do(self.c.functions.runAuction(to_b32(ticker)), gas=15_000_000)
+        rcpt = r.pop("rcpt")
+        def logs(name):
+            return [e["args"] for e in getattr(self.c.events, name)().process_receipt(rcpt, errors=DISCARD)]
+        r["price"] = logs("AuctionCleared")[0]["price"]
+        r["trades"] = [{"trade_id": a["id"], "buy_id": a["buyId"], "sell_id": a["sellId"], "qty": a["qty"], "price": a["price"]}
+                       for a in logs("TradeSettled")]
+        r["cancelled"] = [{"chain_id": a["id"], "remaining": a["remainingQty"]} for a in logs("OrderCancelled")]
         return r
 
     def cancel(self, order_id, sig=b""):
@@ -282,4 +306,4 @@ class ContractClient:
         f = self.c.functions
         return {"quorum_std": f.quorumStd().call(), "quorum_esc": f.quorumEsc().call(), "validators": f.getValidators().call(),
                 "compliance": f.compliance().call(), "compliance2": self.second_reviewer(), "risk_notional": f.riskNotional().call(), "domain": S.hx(self.domain),
-                "risk_window": self.risk_window(), "fee_bps": self.fee_bps()}
+                "risk_window": self.risk_window(), "fee_bps": self.fee_bps(), "auction_interval": self.auction_interval()}
