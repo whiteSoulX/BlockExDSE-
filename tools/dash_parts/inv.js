@@ -288,10 +288,10 @@ function riskTag(o) { return o.risk && o.risk.level ? `<span class="tag ${o.risk
 function plainOf(o) {
   if (o.status === "rejected") return `${t("p_rejected")}: ${esc(o.error || "")}`;
   if (o.status === "settled") return t("p_settled");
-  if (o.status === "open") return t("p_open");
-  if (o.status === "partial") return t("p_partial");
+  if (o.status === "open") return t(auc(o.market) ? "p_open_auc" : "p_open");
+  if (o.status === "partial") return t(auc(o.market) ? "p_partial_auc" : "p_partial");
   if (o.status === "held") return t("p_held");
-  if (o.status === "cancelled" || o.status === "part_filled") return t("p_cancelled");
+  if (o.status === "cancelled" || o.status === "part_filled") return t(auc(o.market) && o.otype === "MARKET" ? "p_mkt_auc" : "p_cancelled");
   return t("p_checking");
 }
 function orderLine(o) { return `<b class="${o.side === "BUY" ? "b" : "s"}">${o.side === "BUY" ? t("buy_o") : t("sell_o")}</b> ${num(o.qty)} ${esc(o.ticker)} ${o.otype === "MARKET" ? "· " + t("market_o") : "@ " + price$(o.market, o.price)}`; }
@@ -299,7 +299,7 @@ function liveOrderHTML(o) {
   if (!o) return `<div class="card"><div class="empty">${t("no_orders")}</div>${stepsHTML(null)}</div>`;
   const off = ((o.votes && o.votes.detail) || []).filter(d => !d.agree && d.verdict !== "not-asked").map(d => "V" + d.node);
   const anchored = o.trades && o.trades.length && o.trades.every(x => x.record_hash);
-  const wait = o.status === "open" || o.status === "partial" ? (o.side === "BUY" ? t("waiting_match") : t("waiting_match_s")) : "";
+  const wait = o.status === "open" || o.status === "partial" ? (auc(o.market) ? t("waiting_auc") : o.side === "BUY" ? t("waiting_match") : t("waiting_match_s")) : "";
   return `<div class="card"><div class="ord"><span>${orderLine(o)}</span>${riskTag(o) || statusTag(o)}</div>${stepsHTML(o)}${vchips(o)}
     <div class="foot"><span>${off.length ? `${off.join(", ")} ${t("offline")}${o.place_tx ? " · " + t("quorum_met") : ""}` : wait || esc(plainOf(o))}</span>${anchored ? `<b>${t("anchored")}</b>` : o.status === "rejected" ? `<span class="dn">${t("st_rejected")}</span>` : ""}</div>
     ${o.status === "rejected" || o.status === "held" ? `<div class="oc plain" style="box-shadow:none;margin:8px 0 0;padding:8px 10px;background:${o.status === "held" ? "var(--warnbg)" : "var(--badbg)"}">${esc(plainOf(o))}</div>` : ""}</div>`;
@@ -524,7 +524,8 @@ function syncTrade() {
   else if (mkt && best == null) { warn = `<div class="warnbox soft">${t("no_side_mkt")}</div>`; }
   else if (have != null && S.side === "BUY" && (mkt ? q * x.hi + feeOf(q * x.hi) : net) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
   else if (have != null && S.side === "SELL" && q > have) { warn = `<div class="warnbox">${t("no_shares")}</div>`; block = true; }
-  if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t("mkt_note")}</div>`;
+  if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t(auc(m) ? "mkt_note_auc" : "mkt_note")}</div>`;
+  if (auc(m) && !warn) warn = `<div class="sub" style="margin-bottom:10px">${tf("auc_note", { n: num(auc(m)) })}</div>`;
   if (snap() && snap().open === false) { warn = `<div class="warnbox">${t("mkt_shut")}</div>`; block = true; }
   $("#warn").innerHTML = warn; if ($("#toW")) $("#toW").onclick = () => { goTab("wallet"); openDeposit(); };
   if (!$("#go").dataset.sending) busy($("#go"), block);
@@ -592,7 +593,7 @@ function showCoach() {
   const el = $(sel); if (el) { el.classList.add("glow"); setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 60); }
   const sh = $(".shell"); if (sh) sh.style.paddingBottom = "260px";
   const last = i === GUIDE.length - 1, signStep = i === 5;
-  const co = last && S.orders.find(z => z.id === S.cur), body = co && (co.status === "open" || co.status === "partial") ? t("g7w") : t(tx);
+  const co = last && S.orders.find(z => z.id === S.cur), body = co && (co.status === "open" || co.status === "partial") ? t(auc(co.market) ? "g7w_auc" : "g7w") : t(tx);
   c.innerHTML = `<div class="cb"><div class="cs"><span>${t("guided")} · ${t("step")} ${num(i + 1)}/${num(GUIDE.length)}</span><span>${esc(BRAND.name)}</span></div><h4>${t(tt)}</h4><p>${body}</p>
     <div class="cbtn">${i > 0 && !last ? `<button class="pv" id="cPv">${t("back")}</button>` : ""}<button class="nx" id="cNx" ${signStep && !S.key ? "disabled" : ""}>${last ? t("finish") : signStep ? t("sign_submit") : t("next")}</button>${last ? "" : `<button class="x" id="cX">${t("skip")}</button>`}</div></div>`;
   c.style.display = "block";
@@ -764,7 +765,7 @@ function changeSheet(id) {
   openSheet(`<div class="sec"><b>${t("change")} · ${esc(o.id)}</b><span>${esc(o.side)} ${esc(o.ticker)}</span></div>
     <label>${t("new_qty")}</label><input id="cq" type="number" min="1" step="1" value="${o.qty - o.filled}">
     <label>${t("new_price")}</label><input id="cp" type="number" inputmode="decimal" min="${tickOf(o.market)}" step="${tickOf(o.market)}" value="${toPx(o.market, o.price)}">
-    <div class="sub" style="margin:8px 0">${t("change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
+    <div class="sub" style="margin:8px 0">${t(auc(o.market) ? "change_note_auc" : "change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
   $("#cgo").onclick = async () => {
     const b = $("#cgo"); busy(b, true);
     try { await changeOrder(id, Math.floor(+$("#cq").value), fromPx(o.market, $("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }

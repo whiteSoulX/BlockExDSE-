@@ -555,6 +555,12 @@ const L = {
     p_settled: "Done. The shares and money changed hands in one blockchain transaction.", p_open: "On the order book. It settles automatically when someone takes the other side.",
     p_partial: "Part of it has settled. The rest is still on the order book.", p_rejected: "Refused", p_held: "This large order is one approval short, so a broker reviews it.",
     p_cancelled: "Cancelled with your signature. Locked money or shares were released.", p_checking: "Being checked by the validators…",
+    waiting_auc: "waiting for the next auction", p_open_auc: "On the blockchain. It waits for the next auction, where the orders for this stock trade at one price.",
+    p_partial_auc: "Part of it has settled. The rest waits for the next auction.", p_mkt_auc: "Its auction is over and the unfilled part was cancelled. Locked money or shares were released.",
+    auc_note: "Auction market: orders are matched together at one price, at most once every {n} seconds. You may get a better price than yours, never a worse one.",
+    mkt_note_auc: "You sign a protective limit at the band edge. The order takes part in the next auction only; what is not filled is cancelled.",
+    g7w_auc: "Your order is approved and on the blockchain. It now waits for the next auction, then settles automatically if it matches. Well done!",
+    change_note_auc: "The new order replaces the old one before the next auction. If it is refused, your old order stays.",
     details: "Details", validators: "Validators", tx: "Transaction", receipt: "Receipt", bought: "bought", from: "from",
     cash_av: "Cash you can use", locked: "Locked in open orders", practice: "Practice money only: no real payment is made.", history: "History",
     no_hist: "No deposits or withdrawals yet.", added_via: "Added via", sent_to: "Withdrawn to",
@@ -680,6 +686,12 @@ const L = {
     p_settled: "সম্পন্ন। একটি ব্লকচেইন লেনদেনেই শেয়ার ও টাকা হাতবদল হয়েছে।", p_open: "অর্ডার বইয়ে আছে। কেউ বিপরীত দিকে এলে নিজে থেকেই নিষ্পন্ন হবে।",
     p_partial: "কিছু অংশ নিষ্পন্ন হয়েছে। বাকিটা এখনও অর্ডার বইয়ে আছে।", p_rejected: "বাতিল", p_held: "এই বড় অর্ডারে একটি অনুমোদন কম, তাই একজন ব্রোকার পর্যালোচনা করবেন।",
     p_cancelled: "আপনার সইয়ে বাতিল হয়েছে। আটকে থাকা টাকা বা শেয়ার ফেরত এসেছে।", p_checking: "ভ্যালিডেটররা যাচাই করছে…",
+    waiting_auc: "পরের নিলামের অপেক্ষায়", p_open_auc: "ব্লকচেইনে আছে। পরের নিলামের অপেক্ষায়, যেখানে এই শেয়ারের অর্ডারগুলো একটি দামে মেলে।",
+    p_partial_auc: "কিছু অংশ নিষ্পন্ন হয়েছে। বাকিটা পরের নিলামের অপেক্ষায়।", p_mkt_auc: "এর নিলাম শেষ, পূরণ না হওয়া অংশ বাতিল হয়েছে। আটকে থাকা টাকা বা শেয়ার ফেরত এসেছে।",
+    auc_note: "নিলাম বাজার: অর্ডারগুলো একসাথে একটি দামে মেলে, প্রতি {n} সেকেন্ডে সর্বোচ্চ একবার। আপনার দামের চেয়ে ভালো দাম পেতে পারেন, খারাপ নয়।",
+    mkt_note_auc: "আপনি সীমার প্রান্তে একটি সুরক্ষা-দামে সই করেন। অর্ডারটি শুধু পরের নিলামে অংশ নেয়; যা পূরণ হয় না তা বাতিল হয়।",
+    g7w_auc: "আপনার অর্ডার অনুমোদিত হয়ে ব্লকচেইনে উঠেছে। এখন এটি পরের নিলামের অপেক্ষায়; মিললে নিজে থেকে নিষ্পন্ন হবে। অভিনন্দন!",
+    change_note_auc: "পরের নিলামের আগে নতুন অর্ডার আগেরটির জায়গা নেবে। সেটি বাতিল হলে আগের অর্ডার থেকে যাবে।",
     details: "বিস্তারিত", validators: "ভ্যালিডেটর", tx: "লেনদেন", receipt: "রসিদ", bought: "কিনেছেন", from: "থেকে",
     cash_av: "ব্যবহারযোগ্য টাকা", locked: "চলমান অর্ডারে আটকে আছে", practice: "শুধু অনুশীলনের টাকা: কোনো আসল পেমেন্ট হয় না।", history: "ইতিহাস",
     no_hist: "এখনও কোনো জমা বা উত্তোলন নেই।", added_via: "যোগ হয়েছে", sent_to: "উত্তোলন",
@@ -762,6 +774,7 @@ const L = {
 };
 const t = k => (L[S.lang] && L[S.lang][k]) || L.en[k] || k;
 const tf = (k, p) => t(k).replace(/\{(\w+)\}/g, (_, x) => p[x] ?? "");
+const auc = m => (S.info.markets[m] || {}).auction_seconds || 0;       // B-08: 0 = continuous matching
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 const loc = () => S.lang === "bn" ? "bn-BD" : "en-IN";
 /* "3 of 4" and the approval sentences, in the word order of each language */
@@ -1214,10 +1227,10 @@ function riskTag(o) { return o.risk && o.risk.level ? `<span class="tag ${o.risk
 function plainOf(o) {
   if (o.status === "rejected") return `${t("p_rejected")}: ${esc(o.error || "")}`;
   if (o.status === "settled") return t("p_settled");
-  if (o.status === "open") return t("p_open");
-  if (o.status === "partial") return t("p_partial");
+  if (o.status === "open") return t(auc(o.market) ? "p_open_auc" : "p_open");
+  if (o.status === "partial") return t(auc(o.market) ? "p_partial_auc" : "p_partial");
   if (o.status === "held") return t("p_held");
-  if (o.status === "cancelled" || o.status === "part_filled") return t("p_cancelled");
+  if (o.status === "cancelled" || o.status === "part_filled") return t(auc(o.market) && o.otype === "MARKET" ? "p_mkt_auc" : "p_cancelled");
   return t("p_checking");
 }
 function orderLine(o) { return `<b class="${o.side === "BUY" ? "b" : "s"}">${o.side === "BUY" ? t("buy_o") : t("sell_o")}</b> ${num(o.qty)} ${esc(o.ticker)} ${o.otype === "MARKET" ? "· " + t("market_o") : "@ " + price$(o.market, o.price)}`; }
@@ -1225,7 +1238,7 @@ function liveOrderHTML(o) {
   if (!o) return `<div class="card"><div class="empty">${t("no_orders")}</div>${stepsHTML(null)}</div>`;
   const off = ((o.votes && o.votes.detail) || []).filter(d => !d.agree && d.verdict !== "not-asked").map(d => "V" + d.node);
   const anchored = o.trades && o.trades.length && o.trades.every(x => x.record_hash);
-  const wait = o.status === "open" || o.status === "partial" ? (o.side === "BUY" ? t("waiting_match") : t("waiting_match_s")) : "";
+  const wait = o.status === "open" || o.status === "partial" ? (auc(o.market) ? t("waiting_auc") : o.side === "BUY" ? t("waiting_match") : t("waiting_match_s")) : "";
   return `<div class="card"><div class="ord"><span>${orderLine(o)}</span>${riskTag(o) || statusTag(o)}</div>${stepsHTML(o)}${vchips(o)}
     <div class="foot"><span>${off.length ? `${off.join(", ")} ${t("offline")}${o.place_tx ? " · " + t("quorum_met") : ""}` : wait || esc(plainOf(o))}</span>${anchored ? `<b>${t("anchored")}</b>` : o.status === "rejected" ? `<span class="dn">${t("st_rejected")}</span>` : ""}</div>
     ${o.status === "rejected" || o.status === "held" ? `<div class="oc plain" style="box-shadow:none;margin:8px 0 0;padding:8px 10px;background:${o.status === "held" ? "var(--warnbg)" : "var(--badbg)"}">${esc(plainOf(o))}</div>` : ""}</div>`;
@@ -1450,7 +1463,8 @@ function syncTrade() {
   else if (mkt && best == null) { warn = `<div class="warnbox soft">${t("no_side_mkt")}</div>`; }
   else if (have != null && S.side === "BUY" && (mkt ? q * x.hi + feeOf(q * x.hi) : net) > have) { warn = `<div class="warnbox">${t("no_cash")} <button class="btn sm ghost" id="toW" style="margin-left:6px">${t("go_wallet")}</button></div>`; block = true; }
   else if (have != null && S.side === "SELL" && q > have) { warn = `<div class="warnbox">${t("no_shares")}</div>`; block = true; }
-  if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t("mkt_note")}</div>`;
+  if (mkt && !warn) warn = `<div class="sub" style="margin-bottom:10px">${t(auc(m) ? "mkt_note_auc" : "mkt_note")}</div>`;
+  if (auc(m) && !warn) warn = `<div class="sub" style="margin-bottom:10px">${tf("auc_note", { n: num(auc(m)) })}</div>`;
   if (snap() && snap().open === false) { warn = `<div class="warnbox">${t("mkt_shut")}</div>`; block = true; }
   $("#warn").innerHTML = warn; if ($("#toW")) $("#toW").onclick = () => { goTab("wallet"); openDeposit(); };
   if (!$("#go").dataset.sending) busy($("#go"), block);
@@ -1518,7 +1532,7 @@ function showCoach() {
   const el = $(sel); if (el) { el.classList.add("glow"); setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 60); }
   const sh = $(".shell"); if (sh) sh.style.paddingBottom = "260px";
   const last = i === GUIDE.length - 1, signStep = i === 5;
-  const co = last && S.orders.find(z => z.id === S.cur), body = co && (co.status === "open" || co.status === "partial") ? t("g7w") : t(tx);
+  const co = last && S.orders.find(z => z.id === S.cur), body = co && (co.status === "open" || co.status === "partial") ? t(auc(co.market) ? "g7w_auc" : "g7w") : t(tx);
   c.innerHTML = `<div class="cb"><div class="cs"><span>${t("guided")} · ${t("step")} ${num(i + 1)}/${num(GUIDE.length)}</span><span>${esc(BRAND.name)}</span></div><h4>${t(tt)}</h4><p>${body}</p>
     <div class="cbtn">${i > 0 && !last ? `<button class="pv" id="cPv">${t("back")}</button>` : ""}<button class="nx" id="cNx" ${signStep && !S.key ? "disabled" : ""}>${last ? t("finish") : signStep ? t("sign_submit") : t("next")}</button>${last ? "" : `<button class="x" id="cX">${t("skip")}</button>`}</div></div>`;
   c.style.display = "block";
@@ -1690,7 +1704,7 @@ function changeSheet(id) {
   openSheet(`<div class="sec"><b>${t("change")} · ${esc(o.id)}</b><span>${esc(o.side)} ${esc(o.ticker)}</span></div>
     <label>${t("new_qty")}</label><input id="cq" type="number" min="1" step="1" value="${o.qty - o.filled}">
     <label>${t("new_price")}</label><input id="cp" type="number" inputmode="decimal" min="${tickOf(o.market)}" step="${tickOf(o.market)}" value="${toPx(o.market, o.price)}">
-    <div class="sub" style="margin:8px 0">${t("change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
+    <div class="sub" style="margin:8px 0">${t(auc(o.market) ? "change_note_auc" : "change_note")}</div><button class="btn" id="cgo">${t("change_go")}</button>`);
   $("#cgo").onclick = async () => {
     const b = $("#cgo"); busy(b, true);
     try { await changeOrder(id, Math.floor(+$("#cq").value), fromPx(o.market, $("#cp").value)); closeSheet(); toast(t("sent")); S.orders = await api("/api/orders"); refreshIOrders(); }
@@ -2130,7 +2144,7 @@ function detailHTML(o) {
   let h = riskLine(o);
   if (o.status === "rejected") return h + `<div class="note" style="border-color:var(--bad);color:var(--bad);margin-top:8px">${where ? esc(where) + ": " : ""}${esc(o.error)}</div>`;
   if (o.status === "held") return h + `<div class="note" style="border-color:var(--warn);color:var(--txt);margin-top:8px">A risky order needs every validator and one signature is missing, so a person decides. It waits in the Review tab of a broker or admin. The broker and the admin must both approve; the contract then accepts them in place of one validator, for a risky order only.</div>`;
-  h += `<div class="sub" style="margin-top:6px">${esc(o.market)} · ${o.otype === "MARKET" ? "market order (protective limit " + px(o.market, o.price) + ")" : "limit order"}${o.place_tx ? ` · the contract verified the investor's signature and ${o.votes ? o.votes.agree : 0} validator signatures${o.votes && o.votes.compliance ? " plus the reviewer's" : ""}, then locked the ${o.side === "BUY" ? "cash" : "shares"}: tx ${H(o.place_tx)}${o.place_gas ? ` (gas ${fmt(Math.round(o.place_gas))})` : ""}` : ""}${o.status === "open" ? " · resting on-chain, waiting for a counterparty" : ""}${o.cancelled_qty ? ` · ${fmt(o.cancelled_qty)} unfilled and cancelled` : ""}</div>`;
+  h += `<div class="sub" style="margin-top:6px">${esc(o.market)} · ${o.otype === "MARKET" ? "market order (protective limit " + px(o.market, o.price) + ")" : "limit order"}${o.place_tx ? ` · the contract verified the investor's signature and ${o.votes ? o.votes.agree : 0} validator signatures${o.votes && o.votes.compliance ? " plus the reviewer's" : ""}, then locked the ${o.side === "BUY" ? "cash" : "shares"}: tx ${H(o.place_tx)}${o.place_gas ? ` (gas ${fmt(Math.round(o.place_gas))})` : ""}` : ""}${o.status === "open" ? (auc(o.market) ? " · on-chain, waiting for the next auction" : " · resting on-chain, waiting for a counterparty") : ""}${o.cancelled_qty ? ` · ${fmt(o.cancelled_qty)} unfilled and cancelled` : ""}</div>`;
   if (o.trades.length) h += `<h2 style="margin-top:12px">Receipt</h2>` + o.trades.map(t => `<div class="ocard"><b>${esc(t.buyer)}</b> bought ${fmt(t.qty)} ${esc(t.ticker)} @ ${px(o.market, t.price)} from <b>${esc(t.seller)}</b><div class="sub">Trade #${t.trade_id} · block ${t.block} · gas ${fmt(t.gas + t.anchor_gas)}<br>Settlement tx ${H(t.tx)}<br>Anchored record hash ${H("0x" + t.record_hash)}</div></div>`).join("");
   return h;
 }
@@ -2220,7 +2234,7 @@ function refreshAccounts() {
 function mountProof() {
   const admin = S.me.user.role === "admin";
   $("#main").innerHTML = `<div class="grid">
-    <div class="card"><h2>Independent audit · ${esc(S.market)}</h2><div class="sub">Re-checks the whole market from the ledger alone: every investor signature, every validator signature, the quorum for each risk tier, price-time priority, the balances, and the anchored trade records.</div>
+    <div class="card"><h2>Independent audit · ${esc(S.market)}</h2><div class="sub">Re-checks the whole market from the ledger alone: every investor signature, every validator signature, the quorum for each risk tier, ${auc(S.market) ? "every auction's price and allocation" : "price-time priority"}, the balances, and the anchored trade records.</div>
       <button class="btn" id="bAudit" style="margin-top:10px">Run the audit</button><div id="audit" style="margin-top:10px"></div></div>
     ${admin ? `<div class="card"><h2>Attack tests · ${esc(S.market)}</h2><div class="sub">Each test sends a bad request to the real contract as a dry run, so nothing is written. Where signatures are needed they are made with the validators' own keys, which is the worst case.</div>
       <button class="btn" id="bLab" style="margin-top:10px">Run all nine tests</button><div id="lab" style="margin-top:10px"></div></div>

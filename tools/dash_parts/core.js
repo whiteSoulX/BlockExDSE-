@@ -75,6 +75,12 @@ const L = {
     p_settled: "Done. The shares and money changed hands in one blockchain transaction.", p_open: "On the order book. It settles automatically when someone takes the other side.",
     p_partial: "Part of it has settled. The rest is still on the order book.", p_rejected: "Refused", p_held: "This large order is one approval short, so a broker reviews it.",
     p_cancelled: "Cancelled with your signature. Locked money or shares were released.", p_checking: "Being checked by the validators…",
+    waiting_auc: "waiting for the next auction", p_open_auc: "On the blockchain. It waits for the next auction, where the orders for this stock trade at one price.",
+    p_partial_auc: "Part of it has settled. The rest waits for the next auction.", p_mkt_auc: "Its auction is over and the unfilled part was cancelled. Locked money or shares were released.",
+    auc_note: "Auction market: orders are matched together at one price, at most once every {n} seconds. You may get a better price than yours, never a worse one.",
+    mkt_note_auc: "You sign a protective limit at the band edge. The order takes part in the next auction only; what is not filled is cancelled.",
+    g7w_auc: "Your order is approved and on the blockchain. It now waits for the next auction, then settles automatically if it matches. Well done!",
+    change_note_auc: "The new order replaces the old one before the next auction. If it is refused, your old order stays.",
     details: "Details", validators: "Validators", tx: "Transaction", receipt: "Receipt", bought: "bought", from: "from",
     cash_av: "Cash you can use", locked: "Locked in open orders", practice: "Practice money only: no real payment is made.", history: "History",
     no_hist: "No deposits or withdrawals yet.", added_via: "Added via", sent_to: "Withdrawn to",
@@ -200,6 +206,12 @@ const L = {
     p_settled: "সম্পন্ন। একটি ব্লকচেইন লেনদেনেই শেয়ার ও টাকা হাতবদল হয়েছে।", p_open: "অর্ডার বইয়ে আছে। কেউ বিপরীত দিকে এলে নিজে থেকেই নিষ্পন্ন হবে।",
     p_partial: "কিছু অংশ নিষ্পন্ন হয়েছে। বাকিটা এখনও অর্ডার বইয়ে আছে।", p_rejected: "বাতিল", p_held: "এই বড় অর্ডারে একটি অনুমোদন কম, তাই একজন ব্রোকার পর্যালোচনা করবেন।",
     p_cancelled: "আপনার সইয়ে বাতিল হয়েছে। আটকে থাকা টাকা বা শেয়ার ফেরত এসেছে।", p_checking: "ভ্যালিডেটররা যাচাই করছে…",
+    waiting_auc: "পরের নিলামের অপেক্ষায়", p_open_auc: "ব্লকচেইনে আছে। পরের নিলামের অপেক্ষায়, যেখানে এই শেয়ারের অর্ডারগুলো একটি দামে মেলে।",
+    p_partial_auc: "কিছু অংশ নিষ্পন্ন হয়েছে। বাকিটা পরের নিলামের অপেক্ষায়।", p_mkt_auc: "এর নিলাম শেষ, পূরণ না হওয়া অংশ বাতিল হয়েছে। আটকে থাকা টাকা বা শেয়ার ফেরত এসেছে।",
+    auc_note: "নিলাম বাজার: অর্ডারগুলো একসাথে একটি দামে মেলে, প্রতি {n} সেকেন্ডে সর্বোচ্চ একবার। আপনার দামের চেয়ে ভালো দাম পেতে পারেন, খারাপ নয়।",
+    mkt_note_auc: "আপনি সীমার প্রান্তে একটি সুরক্ষা-দামে সই করেন। অর্ডারটি শুধু পরের নিলামে অংশ নেয়; যা পূরণ হয় না তা বাতিল হয়।",
+    g7w_auc: "আপনার অর্ডার অনুমোদিত হয়ে ব্লকচেইনে উঠেছে। এখন এটি পরের নিলামের অপেক্ষায়; মিললে নিজে থেকে নিষ্পন্ন হবে। অভিনন্দন!",
+    change_note_auc: "পরের নিলামের আগে নতুন অর্ডার আগেরটির জায়গা নেবে। সেটি বাতিল হলে আগের অর্ডার থেকে যাবে।",
     details: "বিস্তারিত", validators: "ভ্যালিডেটর", tx: "লেনদেন", receipt: "রসিদ", bought: "কিনেছেন", from: "থেকে",
     cash_av: "ব্যবহারযোগ্য টাকা", locked: "চলমান অর্ডারে আটকে আছে", practice: "শুধু অনুশীলনের টাকা: কোনো আসল পেমেন্ট হয় না।", history: "ইতিহাস",
     no_hist: "এখনও কোনো জমা বা উত্তোলন নেই।", added_via: "যোগ হয়েছে", sent_to: "উত্তোলন",
@@ -282,6 +294,7 @@ const L = {
 };
 const t = k => (L[S.lang] && L[S.lang][k]) || L.en[k] || k;
 const tf = (k, p) => t(k).replace(/\{(\w+)\}/g, (_, x) => p[x] ?? "");
+const auc = m => (S.info.markets[m] || {}).auction_seconds || 0;       // B-08: 0 = continuous matching
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 const loc = () => S.lang === "bn" ? "bn-BD" : "en-IN";
 /* "3 of 4" and the approval sentences, in the word order of each language */
