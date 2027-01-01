@@ -116,6 +116,12 @@ def cancel(token, oid, key=None, signed=True):
     return call(f"/api/orders/{oid}/cancel", body, token=token, method="POST")
 
 
+def quiet_ticker(market="DSE"):
+    """A stock with an empty order book. The market simulator (switched on by market_test) can leave orders on any stock."""
+    books = call(f"/api/market/{market}")[1]["tickers"]
+    return next(t for t in reversed(list(market_info(market)["tickers"])) if not books[t]["bids"] and not books[t]["asks"])
+
+
 class Checker:
     def __init__(self):
         self.ok, self.n = True, 0
