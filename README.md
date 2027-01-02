@@ -358,6 +358,30 @@ Saving (`MONGO_URL` / `PERSIST_DIR`) does not work with this network.
 </details>
 
 <details>
+<summary><b>Validators on other computers</b></summary>
+<br>
+
+Validators 2, 3 and 4 can each run on their own computer. Validator 1 is the gateway and stays with the app. This needs
+one blockchain that all computers can reach (the Besu network, not the built-in Hardhat chain), and two secrets that
+are the same on every computer:
+
+```
+NODE_TOKEN   32+ characters: validators refuse calls without it
+KEY_SECRET   32+ characters: the validator keys are made from it
+```
+
+1. On the app's computer, with `RPC_URL`, `CHAIN_PRIVATE_KEY` and both secrets set: `python run.py --deploy-only`
+2. Copy `deployment.json` to each validator computer (a clone of this repository with
+   `pip install -r edge/requirements.txt`).
+3. On each of them, with `RPC_URL` (its own node) and both secrets set: `python edge/remote_validator.py 2` (or 3, 4).
+4. On the app's computer also set `VALIDATOR_URLS="2=http://IP2:9002,3=http://IP3:9003,4=http://IP4:9004"`, then
+   `python run.py`.
+
+Calls between computers are plain HTTP, so use a private network. Each computer that has `KEY_SECRET` can make every
+validator key, so this shows separate machines, not independent operators.
+</details>
+
+<details>
 <summary><b>Other EVM test chains</b></summary>
 <br>
 

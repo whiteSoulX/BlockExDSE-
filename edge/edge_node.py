@@ -35,6 +35,7 @@ from web3 import Web3
 
 import hours
 import limits
+import peers as peer_list
 import persist
 import signing as S
 from audit import audit_market
@@ -49,6 +50,8 @@ HOST = os.getenv("HOST", "127.0.0.1")
 LEADER_ID = 1
 IS_LEADER = NODE_ID == LEADER_ID
 PEERS = {i: 9000 + i for i in range(1, S.N_VALIDATORS + 1)}
+# B-06b: validators on other computers (VALIDATOR_URLS); the rest are on this one
+PEER_URL = {**{i: f"http://127.0.0.1:{port}" for i, port in PEERS.items()}, **peer_list.parse(os.getenv("VALIDATOR_URLS", ""))}
 DEMO_DELAY = float(os.getenv("DEMO_DELAY", "0.35"))   # purely visual pause between stages; 0 for benchmarks
 QUICKSTART = os.getenv("QUICKSTART", "1") != "0"         # v2.1: one-tap practice accounts for visitors (demo days)
 SIM_EVERY = float(os.getenv("SIM_EVERY", "1.6"))          # v2.1: seconds between simulated bot orders
@@ -399,7 +402,7 @@ def attest(batch: dict) -> dict:
 # ───────────────────────── validator endpoints (every node) ─────────────────────────
 def node_only(x_node_token: str = Header(default="")):
     """On a public host only the other nodes may call these routes. Local runs stay open for tests and benchmarks."""
-    if os.getenv("ONLINE", "0") != "1":
+    if os.getenv("ONLINE", "0") != "1" and os.getenv("NODE_AUTH", "0") != "1":
         return
     if not (NODE_TOKEN and hmac.compare_digest(x_node_token.encode(), NODE_TOKEN.encode())):
         raise HTTPException(403, "Only the exchange's own nodes may call this.")
@@ -851,7 +854,7 @@ def stage(rec, name):
 
 def ask_peer(pid, batch):
     try:
-        r = HTTP.post(f"http://127.0.0.1:{PEERS[pid]}/attest", json=batch, timeout=4.0)
+        r = HTTP.post(f"{PEER_URL[pid]}/attest", json=batch, timeout=4.0)
         r.raise_for_status()
         return pid, r.json()
     except Exception as e:
@@ -1484,7 +1487,7 @@ def nodes():
     for pid, port in PEERS.items():
         try:
             t0 = time.perf_counter()
-            h = HTTP.get(f"http://127.0.0.1:{port}/health", timeout=1.5).json()
+            h = HTTP.get(f"{PEER_URL[pid]}/health", timeout=1.5).json()
             out.append({**h, "up": True, "ping_ms": round((time.perf_counter() - t0) * 1000, 1)})
         except Exception:
             out.append({"node": pid, "port": port, "up": False})
@@ -1500,7 +1503,7 @@ def set_fault(pid: int, on: str, _=Depends(admin_user)):
     notice("validator", node=pid, faulty=bad)
     if pid == NODE_ID:
         return fault(on)
-    return HTTP.post(f"http://127.0.0.1:{PEERS[pid]}/fault/{on}", timeout=2).json()
+    return HTTP.post(f"{PEER_URL[pid]}/fault/{on}", timeout=2).json()
 
 
 # ───────────────────────── v2.1: wallet (add money / withdraw), watchlist, price history ─────────────────────────
@@ -1949,7 +1952,7 @@ def _usage():
     cpu, mine, signs, recs = 0.0, 0.0, 0, 0
     for pid in PEERS:
         try:
-            h = health() if pid == NODE_ID else HTTP.get(f"http://127.0.0.1:{PEERS[pid]}/health", timeout=2).json()
+            h = health() if pid == NODE_ID else HTTP.get(f"{PEER_URL[pid]}/health", timeout=2).json()
             cpu, signs, recs = cpu + h["cpu_s"], signs + h["signs"], recs + h["recovers"]
             mine += h["cpu_s"] if pid == NODE_ID else 0
         except Exception:
@@ -1965,7 +1968,7 @@ def set_compromised(c):
             STATE["fault"] = mode
         else:
             try:
-                HTTP.post(f"http://127.0.0.1:{PEERS[pid]}/fault/{mode}", timeout=2)
+                HTTP.post(f"{PEER_URL[pid]}/fault/{mode}", timeout=2)
             except Exception:
                 pass
 
@@ -1977,7 +1980,7 @@ def set_noise(p_lazy, p_drop):
     for pid in PEERS:
         if pid != NODE_ID:
             try:
-                HTTP.post(f"http://127.0.0.1:{PEERS[pid]}/noise/{p_lazy}/{p_drop}", timeout=2)
+                HTTP.post(f"{PEER_URL[pid]}/noise/{p_lazy}/{p_drop}", timeout=2)
             except Exception:
                 pass
 
@@ -2196,7 +2199,7 @@ def set_link(ms: float, _=Depends(admin_user)):
     for pid in PEERS:
         if pid != NODE_ID:
             try:
-                out.append(HTTP.post(f"http://127.0.0.1:{PEERS[pid]}/link/{ms}", timeout=2).json())
+                out.append(HTTP.post(f"{PEER_URL[pid]}/link/{ms}", timeout=2).json())
             except Exception:
                 out.append({"node": pid, "error": "unreachable"})
     return out

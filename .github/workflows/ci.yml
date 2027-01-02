@@ -125,6 +125,8 @@ jobs:
 
       - name: Restarts and a crash with saving on (30 checks)
         run: RUN_ARGS="--no-browser --compact --no-compile" .venv/bin/python scripts/persist_test.py
+      - name: Validators reached by URL, each with its own files (8 checks)
+        run: RUN_ARGS="--no-compile" .venv/bin/python scripts/remote_validators_test.py
 
       - name: Keep logs if something failed
         if: failure()

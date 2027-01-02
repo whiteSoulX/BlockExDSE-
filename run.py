@@ -43,6 +43,13 @@ CHAIN_PORT = 8546 if PERSIST else 8545                     # with saving on, Har
 if PERSIST:
     PORTS = {8545: "chain relay", 8546: "Hardhat node", **{k: v for k, v in PORTS.items() if k != 8545}}
 NODES = (1, 2, 3, 4)
+sys.path.insert(0, str(Path(__file__).resolve().parent / "edge"))
+import peers  # noqa: E402  (standard library only)
+try:
+    REMOTE = peers.parse(os.getenv("VALIDATOR_URLS", ""))   # B-06b: validators that run on other computers
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+PORTS = {p: n for p, n in PORTS.items() if p - 9000 not in REMOTE}
 NODE = None                                                # path of the node executable (set by check_tools)
 procs = []
 
@@ -340,22 +347,42 @@ def start_core(a, hh_node, snap, extra, gw_port, gw_host):
     if snap:
         (ROOT / "deployment.json").write_text(json.dumps(snap["deployment"], indent=2), encoding="utf-8")
         say("==> Contracts restored (no new deployment)")
+    elif REMOTE and not a.deploy_only:
+        # the other computers already hold a copy of deployment.json, so it must not change now
+        if not contracts_on_chain():
+            die("deployment.json does not match the chain. Run: python run.py --deploy-only\n"
+                "       then copy deployment.json to the validator computers and start them.")
+        say("==> Using the deployed contracts (validators are on other computers)")
     else:
         run_step("Deploying the contract and registering demo traders", [VPY, ROOT / "edge" / "deploy.py"])
 
+    if a.deploy_only:
+        return True
     (LOGS / "public_url.txt").unlink(missing_ok=True) if LOGS.exists() else None
     gw_env = {"NODE_ID": "1", "PORT": str(gw_port), "HOST": gw_host, **extra, **({"RESTORE": "1"} if snap else {})}
     gw = spawn("edge1", [VPY, "edge_node.py"], ROOT / "edge", gw_env)
     vals = []
-    if a.compact:
-        vals.append(spawn("validators", [VPY, "validators.py"] + [str(i) for i in NODES if i != 1], ROOT / "edge", extra))
+    local = [i for i in NODES[1:] if i not in REMOTE]
+    urls = {i: REMOTE.get(i, f"http://127.0.0.1:{9000 + i}") for i in NODES[1:]}
+    if a.compact and local:
+        vals.append(spawn("validators", [VPY, "validators.py"] + [str(i) for i in local], ROOT / "edge", extra))
     else:
-        for i in NODES[1:]:
+        for i in local:
             vals.append(spawn(f"edge{i}", [VPY, "edge_node.py"], ROOT / "edge", {"NODE_ID": str(i), "PORT": str(9000 + i), **extra}))
-    if not wait_ok("edge nodes", lambda: all(http_ok(f"http://127.0.0.1:{9000 + i}/health") for i in NODES[1:]), 120,
+    if REMOTE:
+        say("==> Validators on other computers: " + ", ".join(f"{i} at {u}" for i, u in sorted(REMOTE.items())))
+    if not wait_ok("edge nodes", lambda: all(http_ok(f"{u}/health") for u in urls.values()), 120,
                    vals[0] if len(vals) == 1 else None):
         return False
     return wait_ok("the gateway API", lambda: http_ok(f"http://127.0.0.1:{gw_port}/api/info"), 180, gw)
+
+
+def contracts_on_chain():
+    try:
+        dep = json.loads((ROOT / "deployment.json").read_text(encoding="utf-8"))
+        return all(rpc_call(RPC_URL, "eth_getCode", [a, "latest"])["result"] != "0x" for a in dep["contracts"].values())
+    except Exception:
+        return False
 
 
 def _rpc_ok(url):
@@ -368,6 +395,8 @@ def _rpc_ok(url):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--deploy-only", action="store_true",
+                    help="B-06b: deploy the contracts, write deployment.json and stop (needs CHAIN_PRIVATE_KEY)")
     ap.add_argument("--no-compile", action="store_true")
     ap.add_argument("--block-time", type=int, default=0, help="mine one block every N ms (benchmark realism); 0 = instant")
     ap.add_argument("--lan", action="store_true", help="let phones on the same Wi-Fi open the dashboard (demo use only)")
@@ -423,6 +452,12 @@ def main():
 
     if PERSIST and SIGNED:
         die("Saving (MONGO_URL / PERSIST_DIR) works with the built-in local chain only. Unset CHAIN_PRIVATE_KEY or the saving variables.")
+    if (REMOTE or a.deploy_only) and not SIGNED:
+        die("Validators on other computers need a shared chain: set RPC_URL and CHAIN_PRIVATE_KEY (see README).")
+    if REMOTE or a.deploy_only:                # demo keys are public, and these validators listen on the network
+        for name in ("NODE_TOKEN", "KEY_SECRET"):
+            if len(os.getenv(name, "")) < 32:
+                die(f"Set {name} (32 characters or more), the same on every computer.")
     snap = None
     if PERSIST:
         snap = saved_state()
@@ -440,6 +475,10 @@ def main():
         ok = start_core(a, hh_node, None, extra, gw_port, gw_host)
     if not ok:
         die("BlockExDSE did not start. See the logs folder.")
+    if a.deploy_only:
+        say("==> Contracts deployed. Copy deployment.json to each validator computer, then start the validators.")
+        stop_all()
+        return
 
     public = start_tunnel() if a.public else None
     if a.lan and not public:
