@@ -40,7 +40,18 @@ def from_b32(b) -> str:
 
 
 def connect() -> Web3:
-    w3 = Web3(Web3.HTTPProvider(RPC_URL, request_kwargs={"timeout": 30}))
+    others = [u.strip() for u in os.getenv("RPC_FALLBACKS", "").split(",") if u.strip()]
+    if others:                                   # B-06a: a chain with several nodes; see failover.py
+        from failover import FailoverProvider
+        w3 = Web3(FailoverProvider([RPC_URL, *others], request_kwargs={"timeout": 10}))
+    else:
+        w3 = Web3(Web3.HTTPProvider(RPC_URL, request_kwargs={"timeout": 30}))
+    # Besu's QBFT blocks carry the validators' data in extraData, which web3 refuses to read without this
+    try:
+        from web3.middleware import ExtraDataToPOAMiddleware as poa          # web3 7 and newer
+    except ImportError:
+        from web3.middleware import geth_poa_middleware as poa               # web3 6
+    w3.middleware_onion.inject(poa, layer=0)
     if not w3.is_connected():
         raise RuntimeError(f"Cannot reach the blockchain node at {RPC_URL}. Start it with: npx hardhat node")
     return w3
@@ -94,6 +105,8 @@ class Chain:
             opts = {"gas": gas} if gas else {}
             if self.acct:
                 tx = fn.build_transaction({"from": self.admin, "nonce": self.w3.eth.get_transaction_count(self.admin, "pending"), **opts})
+                if not gas:                      # room for a block that is not quite the one the estimate was made on
+                    tx["gas"] = tx["gas"] * 5 // 4
                 signed = self.acct.sign_transaction(tx)
                 raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
                 h = self.w3.eth.send_raw_transaction(raw)

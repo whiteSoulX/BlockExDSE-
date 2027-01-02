@@ -330,6 +330,34 @@ Everything is practice money: say so when people ask.
 </details>
 
 <details>
+<summary><b>Four-node Besu network (QBFT)</b></summary>
+<br>
+
+The same system on four [Hyperledger Besu](https://besu-eth.org) validators instead of the one-node Hardhat chain.
+It needs Docker (GitHub Codespaces has it). All four nodes run on **one computer**, so this shows the consensus
+software working, not four independent operators.
+
+```
+python besu/network.py up        # node keys, genesis block, four nodes
+python besu/network.py run       # BlockExDSE on that network; the first start takes several minutes
+```
+
+In a second terminal:
+
+```
+python besu/network.py stop 1    # trading goes on with three of the four nodes
+python besu/network.py status
+python besu/network.py exec scripts/audit_chain.py
+python besu/network.py start 1   # the node catches up
+python besu/network.py down      # remove nodes, data and keys
+```
+
+With two nodes stopped no new blocks are made, so orders wait: QBFT needs three of four. A block is made every second,
+so each on-chain step takes about a second, and longer when it is the stopped node's turn to propose.
+Saving (`MONGO_URL` / `PERSIST_DIR`) does not work with this network.
+</details>
+
+<details>
 <summary><b>Other EVM test chains</b></summary>
 <br>
 
@@ -454,7 +482,7 @@ The product name is set in one place: `BRAND` at the top of `tools/dash_parts/co
 | Signatures (investor, validators, reviewer) and their on-chain verification | Identity checks, one-time codes, ID numbers |
 | Withdrawal signatures, the free-cash check, and the audit of deposits and withdrawals | bKash, Nagad, Rocket, bank and card payments; 30-day chart history |
 | Risk score, quorum, price band, nonce and expiry checks in the contract | Money, shares, reference prices, market data |
-| Locking of funds, matching, settlement, record hashes | All nodes on one computer; a local test blockchain with one node |
+| Locking of funds, matching, settlement, record hashes | All nodes on one computer; a local test blockchain with one node (or four Besu nodes on that same computer) |
 | Audit, attack tests, benchmark | Demo accounts whose keys the server also knows (real sign-ups keep the key in the browser) |
 | Ticker, demo index, breadth, heatmap, movers and notices, computed from this system's own trades | The demo index itself (illustrative, not the DSEX); "Try it now" accounts skip identity checks |
 

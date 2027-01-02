@@ -316,7 +316,7 @@ def start_core(a, hh_node, snap, extra, gw_port, gw_host):
         chain = None
     else:
         chain = spawn("hardhat", hh_node, ROOT, chain_env)
-    chain_url = f"http://127.0.0.1:{CHAIN_PORT}"
+    chain_url = RPC_URL if SIGNED else f"http://127.0.0.1:{CHAIN_PORT}"
     if not wait_ok("the blockchain node", lambda: _rpc_ok(chain_url), 90, chain):
         return False
     if PERSIST:
