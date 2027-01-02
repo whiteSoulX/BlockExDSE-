@@ -90,7 +90,8 @@ class Chain:
         self.w3 = connect()
         key = os.getenv("CHAIN_PRIVATE_KEY", "").strip()
         self.acct = Account.from_key(key) if key else None
-        self.admin = self.acct.address if self.acct else self.w3.eth.accounts[0]
+        # no key and no unlocked account (a validator on Besu): it can read the chain but sends nothing
+        self.admin = self.acct.address if self.acct else (list(self.w3.eth.accounts) or [None])[0]
         self.mode = "signed" if self.acct else "local-unlocked"
         self.lock = threading.Lock()
 
