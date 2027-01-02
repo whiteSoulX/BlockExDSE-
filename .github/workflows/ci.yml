@@ -133,3 +133,63 @@ jobs:
           name: restart-survival-logs
           path: logs/
           if-no-files-found: ignore
+
+  besu-network:
+    # B-06a: the exchange on four Besu validators, with node 1 stopped while orders are traded
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node packages
+        run: npm ci
+      - name: Start the four-node network
+        run: python besu/network.py up
+      - name: Start BlockExDSE on it
+        run: |
+          nohup python besu/network.py run --no-browser --demo-delay 0 > run.log 2>&1 &
+          for i in $(seq 1 300); do
+            if curl -fs http://127.0.0.1:9001/api/info > /dev/null; then echo "system is up after $((i * 2)) s"; exit 0; fi
+            sleep 2
+          done
+          echo "system did not start"; tail -50 run.log; exit 1
+      - name: Trade with node 1 stopped
+        run: |
+          python besu/network.py stop 1
+          .venv/bin/python scripts/smoke_test.py
+      - name: Audit with node 1 stopped
+        run: python besu/network.py exec scripts/audit_chain.py
+      - name: Node 1 comes back; two stopped nodes halt the chain
+        run: |
+          python besu/network.py start 1
+          sleep 30
+          one=$(python besu/network.py height 1); two=$(python besu/network.py height 2)
+          echo "after restart: node 1 at block $one, node 2 at block $two"
+          test $((two - one)) -le 3
+          python besu/network.py stop 3
+          python besu/network.py stop 4
+          sleep 10; a=$(python besu/network.py height 1); sleep 10; b=$(python besu/network.py height 1)
+          echo "block height with two of four nodes: $a then $b"
+          test -n "$a" && test "$a" = "$b"
+
+      - name: Keep logs if something failed
+        if: failure()
+        run: docker compose -f besu/docker-compose.yml logs --tail 150
+      - name: Keep app logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: besu-logs
+          path: |
+            run.log
+            logs/
+          if-no-files-found: ignore

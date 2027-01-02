@@ -1,0 +1,100 @@
+# B-06a: four Hyperledger Besu validators (QBFT) on one machine. Do not start this file by hand the first time:
+# "python besu/network.py up" creates the node keys and the genesis block in besu/network/ before it starts the nodes.
+# The chain keeps making blocks while any three of the four nodes are running.
+name: blockexdse-besu
+
+services:
+  node1:
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
+    environment: {BESU_OPTS: -Xmx512m}
+    command:
+      - --node-private-key-file=/config/node1/key
+      - --p2p-host=172.28.0.11
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --static-nodes-file=/config/static-nodes.json
+      - --discovery-enabled=false
+      - --sync-mode=FULL
+      - --min-gas-price=0
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - '--host-allowlist=*'
+      - --rpc-max-logs-range=0   # the audit reads every event from block 0
+      - --revert-reason-enabled   # so a refused order shows why
+    ports: ["127.0.0.1:8545:8545"]
+    volumes: ["./network:/config:ro", "node1-data:/opt/besu/data"]
+    networks: {chain: {ipv4_address: 172.28.0.11}}
+
+  node2:
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
+    environment: {BESU_OPTS: -Xmx512m}
+    command:
+      - --node-private-key-file=/config/node2/key
+      - --p2p-host=172.28.0.12
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --static-nodes-file=/config/static-nodes.json
+      - --discovery-enabled=false
+      - --sync-mode=FULL
+      - --min-gas-price=0
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - '--host-allowlist=*'
+      - --rpc-max-logs-range=0   # the audit reads every event from block 0
+      - --revert-reason-enabled   # so a refused order shows why
+    ports: ["127.0.0.1:8546:8545"]
+    volumes: ["./network:/config:ro", "node2-data:/opt/besu/data"]
+    networks: {chain: {ipv4_address: 172.28.0.12}}
+
+  node3:
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
+    environment: {BESU_OPTS: -Xmx512m}
+    command:
+      - --node-private-key-file=/config/node3/key
+      - --p2p-host=172.28.0.13
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --static-nodes-file=/config/static-nodes.json
+      - --discovery-enabled=false
+      - --sync-mode=FULL
+      - --min-gas-price=0
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - '--host-allowlist=*'
+      - --rpc-max-logs-range=0   # the audit reads every event from block 0
+      - --revert-reason-enabled   # so a refused order shows why
+    ports: ["127.0.0.1:8547:8545"]
+    volumes: ["./network:/config:ro", "node3-data:/opt/besu/data"]
+    networks: {chain: {ipv4_address: 172.28.0.13}}
+
+  node4:
+    image: ${BESU_IMAGE:-hyperledger/besu:26.12.0}
+    environment: {BESU_OPTS: -Xmx512m}
+    command:
+      - --node-private-key-file=/config/node4/key
+      - --p2p-host=172.28.0.14
+      - --data-path=/opt/besu/data
+      - --genesis-file=/config/genesis.json
+      - --static-nodes-file=/config/static-nodes.json
+      - --discovery-enabled=false
+      - --sync-mode=FULL
+      - --min-gas-price=0
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - '--host-allowlist=*'
+      - --rpc-max-logs-range=0   # the audit reads every event from block 0
+      - --revert-reason-enabled   # so a refused order shows why
+    ports: ["127.0.0.1:8548:8545"]
+    volumes: ["./network:/config:ro", "node4-data:/opt/besu/data"]
+    networks: {chain: {ipv4_address: 172.28.0.14}}
+
+volumes: {node1-data: {}, node2-data: {}, node3-data: {}, node4-data: {}}
+
+networks:
+  chain:
+    ipam:
+      config: [{subnet: 172.28.0.0/24}]

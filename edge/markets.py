@@ -102,6 +102,6 @@ for _k in ("min", "max"):
 for _t in _dse["tickers"].values():
     _t["ref"] *= 100
 
-CHAIN_NAMES = {31337: "Hardhat local test chain", 1337: "Local test chain", 11155111: "Ethereum Sepolia testnet",
+CHAIN_NAMES = {20270: "Besu QBFT test network", 31337: "Hardhat local test chain", 1337: "Local test chain", 11155111: "Ethereum Sepolia testnet",
                80002: "Polygon Amoy testnet", 84532: "Base Sepolia testnet", 421614: "Arbitrum Sepolia testnet",
                1: "Ethereum MAINNET (real money!)", 137: "Polygon MAINNET (real money!)"}
