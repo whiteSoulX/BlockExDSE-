@@ -46,6 +46,12 @@ def connect() -> Web3:
         w3 = Web3(FailoverProvider([RPC_URL, *others], request_kwargs={"timeout": 10}))
     else:
         w3 = Web3(Web3.HTTPProvider(RPC_URL, request_kwargs={"timeout": 30}))
+    # Besu's QBFT blocks carry the validators' data in extraData, which web3 refuses to read without this
+    try:
+        from web3.middleware import ExtraDataToPOAMiddleware as poa          # web3 7 and newer
+    except ImportError:
+        from web3.middleware import geth_poa_middleware as poa               # web3 6
+    w3.middleware_onion.inject(poa, layer=0)
     if not w3.is_connected():
         raise RuntimeError(f"Cannot reach the blockchain node at {RPC_URL}. Start it with: npx hardhat node")
     return w3

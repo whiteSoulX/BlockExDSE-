@@ -157,7 +157,9 @@ jobs:
       - name: Start BlockExDSE on it
         run: |
           nohup python besu/network.py run --no-browser --demo-delay 0 > run.log 2>&1 &
+          app=$!
           for i in $(seq 1 300); do
+            kill -0 $app 2>/dev/null || break
             if curl -fs http://127.0.0.1:9001/api/info > /dev/null; then echo "system is up after $((i * 2)) s"; exit 0; fi
             sleep 2
           done
